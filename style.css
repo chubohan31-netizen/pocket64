@@ -167,7 +167,11 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent-fill);min-height
 @media(hover:hover){button:not(.on):not(.cover):hover{filter:brightness(.94)}.cover:hover img{transform:scale(1.035)}#side nav button:not(.on):hover,.profile:hover{border-radius:14px;background:var(--fill-2)}.title:hover{color:var(--accent-text)}}
 @media(max-width:1100px){:root{--rail:186px;--pad:22px}#side{padding-inline:12px}#side .brand{font-size:1.2rem}.pane{grid-template-columns:1fr 1fr}}
 @media(max-width:899px){
-#side,.desktop{display:none!important}main{margin-left:0;padding-bottom:calc(114px + env(safe-area-inset-bottom))}#tabs{display:flex!important;align-items:center;justify-content:space-around;position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--glass);border:1px solid #8882;box-shadow:0 4px 22px #0002;backdrop-filter:blur(28px) saturate(160%);width:min(95%,520px);padding:6px 4px;border-radius:32px;z-index:4}
+body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+#side,.desktop{display:none!important}
+main{margin-left:0;padding-bottom:22px;min-height:0;flex:1;overflow-y:auto;overscroll-behavior-y:contain;scroll-padding-bottom:14px}
+body:has(dialog[open]) main{overflow:hidden}
+#tabs{display:flex!important;align-items:center;justify-content:space-around;align-self:center;flex:none;margin:6px 0 calc(10px + env(safe-area-inset-bottom));background:var(--bg-cell);border:1px solid #8882;box-shadow:0 4px 22px #0002;backdrop-filter:blur(28px) saturate(160%);width:min(95%,520px);padding:6px 4px;border-radius:32px;z-index:4}
 #tabs button{flex:1;flex-direction:column;gap:3px;font-size:.76rem;font-weight:550;line-height:1.2;min-height:51px;border-radius:26px;color:var(--label-2)}
 #tabs button.on{color:var(--accent-text);background:var(--tint)}
 #tabs svg{width:23px;height:23px}
@@ -296,3 +300,10 @@ summary{font-size:.93rem;color:var(--label-2);cursor:pointer;line-height:44px}
 .photoSheet .between{gap:6px}
 @media(max-width:360px){.photoSheet .between{gap:2px}.photoSheet #photoSave{padding:0 12px}.photoSheet #zoomReset{font-size:.8rem}}
 @media(max-width:899px) and (orientation:landscape){main{padding-inline:max(20px,env(safe-area-inset-left)) max(20px,env(safe-area-inset-right))}.zoomPhoto{height:55dvh}}
+#moreViews{width:100%;max-width:620px;margin-inline:auto;gap:12px}
+#moreViews [data-slot].has::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
+#moreViews #slotPreview{height:62px;width:94px;object-fit:contain;background:var(--fill-2);border-radius:12px}
+#addView{padding-inline:15px}
+.profileInfo{width:100%}
+#viewer.tuning .viewport{max-height:40dvh}
+@media(max-width:360px){#moreViews .primary,#moreViews .soft{padding:0 10px}#moreViews .switch button{font-size:.84rem}#addView{padding-inline:11px}}

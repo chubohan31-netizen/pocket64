@@ -1,5 +1,6 @@
 import * as T from './assets/three.module.js';
 import {profile} from './photo.js';
+import {fromFile} from './data.js';
 import {specOf,styles} from './tuning.js';
 const pi=Math.PI,mix=(a,b,t)=>a+(b-a)*t,bound=(x,a,b)=>Math.max(a,Math.min(b,x));
 const V=(x,y,z)=>new T.Vector3(x,y,z);
@@ -111,7 +112,7 @@ function buildCar(parent,c,pic){
    const rise=Math.sin(t*pi*.80)+.412*t**4;
    return [x,top(x)+swell(x)*rise-.035*t**5+.012*Math.sin(t*pi),s*z]
  };
- const cabin=group(root),doors=[],lights=[],textures=[],panels=[],handles=[];
+ const cabin=group(root),doors=[],lights=[],textures=[],panels=[],handles=[],upper=[],printed=new Set();
  const trim=(m,x,y,z,w,h,d,r)=>box(root,m,x,y,z,w,h,d,r);
  const ground=shadow(root,.02,.003,0,6.4,3.52,.51);shadow(root,0,.006,0,5.64,2.65,.85);
  shadow(root,.11,.006,0,5.1,2.88,.59);
@@ -123,12 +124,12 @@ function buildCar(parent,c,pic){
  trim(black,0,base+.06,0,4.33,.12,1.32,.018);trim(vinyl,0,base+.095,0,1.97,.12,1.8,.04);
  const hood=group(root,F,top(F),0),lid=group(hood,-F,-top(F),0);
  const bonnet=(x,t)=>[x,top(x)+.043*(1-t*t),t*hoodWidth];
- patch(lid,paint,(u,v)=>bonnet(mix(-L+.017,F-.011,u),2*v-1),36,18);
+ upper.push(patch(lid,paint,(u,v)=>bonnet(mix(-L+.017,F-.011,u),2*v-1),36,18));
  patch(lid,dark,(u,v)=>{let [x,y,z]=bonnet(mix(-L+.025,F-.02,u),2*v-1);return[x,y-.031,z*.97]},20,8);
  for(const side of [-1,1])spline(lid,paint,sample(u=>bonnet(mix(-L+.016,F-.01,u),side)),.014);
  for(const x of [-L+.02,F-.01])spline(lid,paint,sample(v=>bonnet(x,2*v-1)),.015);
  for(const [start,stop] of [[end,L]]){
-  patch(root,paint,(u,v)=>bonnet(mix(start,stop,u),2*v-1),42,16)
+  upper.push(patch(root,paint,(u,v)=>bonnet(mix(start,stop,u),2*v-1),42,16))
  }
  // Passenger compartment aperture, door skins and raised wheel arches are separate surfaces.
  for(const s of [1,-1]){
@@ -136,7 +137,8 @@ function buildCar(parent,c,pic){
   for(const [lo,hi,p] of [[-L,D-.007,root],[D+.007,B-.008,door],[B+.008,L,root]]){
    const skin=patch(p,paint,(u,v)=>side(mix(lo,hi,u),v,s),p===door?32:124,18);
    panels.push({p,lo,hi,s,skin});
-   patch(p,paint,(u,v)=>panel(mix(lo,hi,u),v,s),48,16);
+   if(p===root)upper.push(patch(p,paint,(u,v)=>panel(mix(lo,hi,u),v,s),48,16));
+   else patch(p,paint,(u,v)=>panel(mix(lo,hi,u),v,s),48,16);
   }
   for(const x of [D,B]){
    spline(root,black,sample(t=>side(x,t,s),16),.007);
@@ -200,7 +202,7 @@ function buildCar(parent,c,pic){
   for(const j of [-1,1]){orb(chair,vinyl,.25,.42,.24*j,.095,.294,.058).rotation.z=-.175;box(chair,vinyl,.046,.17,.232*j,.54,.106,.091,.045)}
   for(let j=0;j<5;j++)box(chair,vinyl,.244+.016*j,.23+.093*j,0,.021,.009,.35);
  }
- patch(root,roofPaint,(u,v)=>[mix(a,b,u)+.043*Math.sin(pi*v)*(u*2-1),H-.023+.059*Math.sin(v*pi)+.036*Math.sin(u*pi),mix(-rw,rw,v)],28,28);
+ upper.push(patch(root,roofPaint,(u,v)=>[mix(a,b,u)+.043*Math.sin(pi*v)*(u*2-1),H-.023+.059*Math.sin(v*pi)+.036*Math.sin(u*pi),mix(-rw,rw,v)],28,28));
  for(const front of [true,false]){
   const wind=(u,v)=>[mix(front?F:end,front?a:b,v)+(front?-1:1)*.085*Math.sin(pi*u)*(1-.48*v),mix(waist+.019,H-.03,v)+.05*Math.sin(u*pi)+Math.sin(v*pi)*(boxy?.014:.038),mix(-1,1,u)*(mix(low,rw,v)+Math.sin(v*pi)*.022)];
   patch(root,glass,wind,24,12);
@@ -381,36 +383,60 @@ function buildCar(parent,c,pic){
    shadow(root,x,.008,s*(W-.11),.93,.51,.93)
  }
  root.scale.x=mini?.826:1;
- return {root,doors,hood,lamp,red,paint,ground,alloy,applyArt(pic,show){
-  if(!textures.length&&pic){
-   const {cut,box:q}=pic,reverse=opt.reverse??pic.reverse;
-   const map=canvasMap(1024,384,(ctx,w,h)=>{
+ function decal(image,reverse=false,opacity=.98){
+   const {cut,box:q}=image;
+   const map=canvasMap(1280,512,(ctx,w,h)=>{
      if(reverse){ctx.translate(w,0);ctx.scale(-1,1)}
      ctx.drawImage(cut,q.x,q.y,q.w,q.h,0,0,w,h);
    });
-   const mat=material(0xffffff,.31,.23,{map,transparent:true,opacity:hasAxles?.98:.89,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
-   const xf=hasAxles?bound(ticks.front,.105,.29):.18,xb=hasAxles?bound(ticks.back,.705,.902):.814;
+   return material(0xffffff,.38,.18,{map,transparent:true,opacity,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2})
+ }
+ function topArt(image){
+   const mat=decal(image);
+   for(const surface of upper){
+    // Keep each overlay under the same pivot as its panel so the bonnet print moves.
+    const g=surface.geometry.clone(),{position:pos,uv}=g.attributes;
+    for(let i=0;i<pos.count;i++){
+     uv.setXY(i,.5+.483*pos.getX(i)/L,.5-.434*pos.getZ(i)/W);
+     pos.setY(i,pos.getY(i)+.003)
+    }
+    textures.push(mesh(surface.parent,g,mat))
+   }
+ }
+ function sideArt(image,reverse,explicit){
+   const direction=reverse?-1:1,full=explicit||!!(image.front&&image.back);
+   const mat=decal(image,reverse,full?.98:.88);
+   // The photo has one reading direction. Never copy its writing onto the opposite panel.
+   const flipped=reverse!==image.reverse;
+   const xf=image.front?bound(flipped?1-image.back:image.front,.105,.29):.18;
+   const xb=image.back?bound(flipped?1-image.front:image.back,.705,.902):.814;
+   if(full)printed.add(direction);
    for(const {p,lo,hi,s} of panels){
-    // Only project onto the photographed side. The other side would read backwards.
-    if(s!==(reverse?-1:1)||(!hasAxles&&p===root))continue;
+    if(s!==direction||(!full&&p===root))continue;
     const overlay=patch(p,mat,(u,v)=>{
-     const x=mix(lo+.007,hi-.007,u),t=hasAxles?mix(.025,.944,v):mix(.086,.828,v);
+     const x=mix(lo+.007,hi-.007,u),t=full?mix(.025,.944,v):mix(.086,.828,v);
      const xyz=side(x,t,s);xyz[2]+=s*.005;return xyz
     },82,26);
-    const g=overlay.geometry,pos=g.attributes.position,uv=g.attributes.uv;
+    const {position:pos,uv}=overlay.geometry.attributes;
     for(let j=0;j<pos.count;j++){
       const x=pos.getX(j),y=pos.getY(j);
       const tx=x<-axis?mix(.01,xf,(x+L)/(L-axis)):x>axis?mix(xb,.99,(x-axis)/(L-axis)):mix(xf,xb,(x+axis)/(2*axis));
-      const ty=mix(.023,.994,y/(H+.04));
-      if(hasAxles)uv.setXY(j,tx,ty);
+      if(full)uv.setXY(j,tx,mix(.023,.994,y/(H+.04)));
       else uv.setXY(j,mix(.365,.648,uv.getX(j)),mix(.167,.51,uv.getY(j)));
     }
     uv.needsUpdate=true;textures.push(overlay);
    }
+ }
+ return {root,doors,hood,lamp,red,paint,ground,alloy,applyArt(pic,show,views){
+  if(show&&!textures.length){
+    const reverse=opt.reverse??pic?.reverse;
+    if(pic&&!views[reverse?'right':'left']&&(pic.front||!Object.keys(views).length))sideArt(pic,reverse,false);
+    if(views.left)sideArt(views.left,false,true);
+    if(views.right)sideArt(views.right,true,true);
+    if(views.top)topArt(views.top);
   }
   textures.forEach(o=>o.visible=show);
-  const printedSide=(opt.reverse??pic?.reverse)?-1:1;
-  for(const {s,items} of handles)for(const h of items)h.visible=!(show&&hasAxles&&s===printedSide)
+  for(const {s,items} of handles)for(const h of items)h.visible=!(show&&printed.has(s));
  }};
 }
 
@@ -422,6 +448,8 @@ function release(p){
 }
 export function showCar(el,c,ui){
  const {icon,notify}=ui;let cfg=specOf(c.spec);
+ const views={},slots={left:'左侧面',right:'右侧面',top:'俯拍'};
+ let slot='left';
  const action=(key,label,i)=>`<button type="button" data-ctl="${key}" aria-pressed="false" class="soft">${icon(i)}${label}</button>`;
  const tool=(key,label,i)=>`<button class="round" type="button" data-ctl="${key}" title="${label}" aria-label="${label}">${icon(i)}</button>`;
  const scenes=['摄影棚','樱花大道','晴日沙滩','霓虹夜街','午后车库'];
@@ -434,7 +462,15 @@ export function showCar(el,c,ui){
  <div class="pair">${[['height','车高',89,114],['base','轴距',94,107],['wheel','轮胎',91,109],['track','车宽',94,104]].map(([n,t,l,h])=>`<label class="field">${t}<output for="${n}">${cfg[n]}%</output><input aria-label="${t}" class="trim-range" data-tune="${n}" type="range" id="${n}" min="${l}" max="${h}" value="${cfg[n]}"></label>`).join('')}</div>
  ${c.shape==='sport'||c.shape==='sedan'?`<div class="flex">灯组<div class="switch fill">${styles.map((t,i)=>c.shape==='sedan'&&[1,2].includes(i)?'':`<button data-style="${i}">${t}</button>`).join('')}</div></div>`:''}
  <div class="flex wrap"><button class="soft" data-bool="wing">尾翼</button><button class="soft" data-bool="reverse">照片车头朝右</button></div>
- </div><div class="between profileInfo"><img src="${c.image}" alt="照片参考"><small class="fill" id="carinfo" role="status">正在本机分析车身比例…</small></div>`;
+ </div><div class="between profileInfo"><img src="${c.image}" alt="照片参考"><small class="fill" id="carinfo" role="status">正在本机分析车身比例…</small>${ui.save?'<button class="soft" id="addView">补拍</button>':''}</div>
+ ${ui.save?`<div id="moreViews" class="column" hidden>
+  <div class="between"><strong>补拍涂装</strong><button class="black" id="doneViews">完成</button></div>
+  <div class="switch">${Object.entries(slots).map(([k,t])=>`<button data-slot="${k}">${t}</button>`).join('')}</div>
+  <div class="flex"><img id="slotPreview" alt="已补拍的照片" hidden><p id="photoHint" class="minor fill"></p></div>
+  <input type="file" id="moreCamera" accept="image/*" capture="environment" hidden><input type="file" id="moreAlbum" accept="image/*" hidden>
+  <div class="flex"><button id="snapView" class="primary fill">${icon('camera')}拍一张</button><button id="pickView" class="soft fill">${icon('images')}相册</button><button id="clearView" class="red" hidden>移除</button></div>
+  <small id="extraInfo" role="status">补拍照片只存本机，随车库备份，不随帖子上传。</small>
+ </div>`:''}`;
  const $=s=>el.querySelector(s),viewport=$('.viewport'),canvas=$('canvas'),hint=$('.hint3');
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(22,1,.08,75);
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true});
@@ -493,7 +529,7 @@ export function showCar(el,c,ui){
  function rebuild(){
    if(stopped)return;
    release(model.root);model=buildCar(parent,{...c,spec:cfg},picture);
-   if(picture&&state.livery)model.applyArt(picture,true);
+   if(state.livery)model.applyArt(picture,true,views);
    tune()
  }
  function reflect(){
@@ -506,13 +542,76 @@ export function showCar(el,c,ui){
   });
   el.querySelectorAll('[data-tune]').forEach(b=>{const k=b.dataset.tune;b.value=cfg[k];b.previousElementSibling.textContent=cfg[k]+'%'});
  }
- function sideAngle(offset=0){
-   const t=(cfg.reverse??picture?.reverse)?-pi+offset:-offset;
+ function sideAngle(offset=0,reverse=cfg.reverse??picture?.reverse){
+   const t=reverse?-pi+offset:-offset;
    return t+Math.round((az-t)/(2*pi))*2*pi
  }
  function artInfo(){
-   if(!picture)return;
+   const count=Object.keys(views).length;
+   if(count){
+    $('#carinfo').textContent=state.livery?'已使用 '+count+' 张本机补拍照。未拍到的部位为模拟。':'已隐藏实拍图案，点「实拍贴图」重新显示。';return
+   }
+   if(!picture){$('#carinfo').textContent='照片识别未成功，暂用所选车型模拟。建议拍清完整侧面。';return}
    $('#carinfo').textContent=state.livery?(picture.front?'实拍图案仅贴在拍到的一侧，背面和内饰为模拟。':'斜拍图案可能错位。建议用正侧面照，拍清两个车轮。'):'车身按照片比例模拟，正侧面照更适合保留涂装。';
+ }
+ function selectSlot(key){
+  slot=key;spin=0;interact();touched=true;
+  for(const b of el.querySelectorAll('[data-slot]')){
+    b.classList.toggle('on',b.dataset.slot===slot);
+    b.classList.toggle('has',!!c.photos?.[b.dataset.slot]);
+    b.setAttribute('aria-pressed',String(b.dataset.slot===slot))
+  }
+  const img=$('#slotPreview'),source=c.photos?.[slot];
+  img.hidden=$('#clearView').hidden=!source;
+  if(source)img.src=source;else img.removeAttribute('src');
+  $('#photoHint').textContent=slot==='top'?'车头朝左，从正上方拍全车，让引擎盖和车顶图案完整入镜。':'车头朝'+(slot==='left'?'左':'右')+'，镜头与车门等高，拍清完整车身和两个车轮。';
+  want=sideAngle(0,key==='right');elev=key==='top'?1.415:.105;zoom=.98;
+  state.left=state.right=state.hood=false;updateButtons();wake()
+ }
+ function moreViews(open){
+  interact();$('#moreViews').hidden=!open;el.classList.toggle('tuning',open);
+  for(const k of ['.car-controls','.scene-rail','.extras','.profileInfo'])$(k).hidden=open;
+  el.closest('dialog').scrollTop=0;
+  if(open)selectSlot((cfg.reverse??picture?.reverse)?'left':'right');
+  else{
+   want=sideAngle(slot==='top'?.31:.61,slot==='right');elev=slot==='top'?.85:.245;zoom=1;artInfo();wake()
+  }
+ }
+ async function changePhoto(file){
+   if(pending||stopped)return;
+   const key=slot,photo={...c.photos},info=$('#extraInfo');
+   if(!file&&!await ui.ask('移除这张补拍照片？','移除','入库原照和其余视角不会改变。'))return;
+   if(stopped)return;
+   pending=true;info.textContent=file?'正在识别车身和图案…':'正在移除…';
+   const lock=on=>el.querySelectorAll('#moreViews button').forEach(b=>b.disabled=on);
+   lock(true);
+   try{
+    let view;
+    if(file){
+     const shot=await fromFile(file);if(stopped)return;
+     view=await profile(shot.image);if(stopped)return;
+     if(view.aspect<1.46||view.aspect>5.5)throw Error('请把小车横着放，让车头、车尾都在照片中。');
+     photo[key]=shot.image;
+    }else delete photo[key];
+    const livery=!!(file||Object.keys(photo).length||picture?.front);
+    await ui.save({...cfg,livery},photo);if(stopped)return;
+    if(view)views[key]=view;else delete views[key];
+    cfg.livery=state.livery=livery;
+    $('[data-ctl=livery]').hidden=!picture&&!Object.keys(views).length;
+    rebuild();selectSlot(key);artInfo();
+    info.textContent=file?'已保存到本机。若贴图错位，可换一张正对车身的照片。':'已移除，入库原照仍保留。'
+   }catch(e){if(!stopped)info.textContent=e.message||'请换一张清晰的车模照片。'}
+   finally{pending=false;if(!stopped)lock(false)}
+ }
+ if(ui.save){
+  $('#addView').disabled=true;
+  $('#addView').onclick=()=>moreViews(true);$('#doneViews').onclick=()=>moreViews(false);
+  $('#snapView').onclick=()=>$('#moreCamera').click();$('#pickView').onclick=()=>$('#moreAlbum').click();
+  for(const input of [$('#moreCamera'),$('#moreAlbum')])input.onchange=()=>{
+    const file=input.files[0];input.value='';if(file)changePhoto(file)
+  };
+  $('#clearView').onclick=()=>changePhoto();
+  for(const b of el.querySelectorAll('[data-slot]'))b.onclick=()=>selectSlot(b.dataset.slot)
  }
  function showTune(open){
   tuning=open;interact();$('#tuner').hidden=!open;el.classList.toggle('tuning',open);
@@ -530,7 +629,7 @@ export function showCar(el,c,ui){
    try{cfg.livery=state.livery;await ui.save?.(cfg);showTune(false)}
    catch(e){notify(e.message)}finally{b.disabled=false}
  };
- $('#factory').onclick=()=>{cfg=specOf({profile:cfg.profile});state.livery=!!(picture?.front&&picture.back);want=sideAngle();reflect();updateButtons();rebuild()};
+ $('#factory').onclick=()=>{cfg=specOf({profile:cfg.profile});state.livery=!!(picture?.front||Object.keys(views).length);want=sideAngle();reflect();updateButtons();rebuild()};
  el.querySelectorAll('[data-tune]').forEach(b=>{
   b.oninput=()=>{cfg[b.dataset.tune]=Number(b.value);b.previousElementSibling.textContent=b.value+'%';clearTimeout(throttle);throttle=setTimeout(rebuild,90)};
   b.onchange=()=>{clearTimeout(throttle);rebuild()}
@@ -539,7 +638,7 @@ export function showCar(el,c,ui){
    if(b.dataset.style){cfg.style=+b.dataset.style;want=sideAngle(.89);elev=.25}
    if(b.dataset.bool){
     cfg[b.dataset.bool]=!b.classList.contains('on');
-    if(b.dataset.bool==='reverse'){state.livery=!!picture;want=sideAngle();if(!picture)notify('照片仍在处理中')}
+    if(b.dataset.bool==='reverse'){state.livery=!!picture||!!Object.keys(views).length;want=sideAngle();if(!picture)notify('没有可用的入库侧面照')}
    }
    reflect();rebuild()
  });
@@ -569,7 +668,7 @@ export function showCar(el,c,ui){
     const t=key==='left'?-.51:key==='right'?-2.63:sideAngle(1.146);
     want=t+Math.round((az-t)/(2*pi))*2*pi;elev=key==='hood'?.586:.394
    }
-   if(key==='livery'){model.applyArt(picture,next);cfg.livery=next;if(next)want=sideAngle(.35);artInfo();if(ui.save)ui.save(cfg).catch(e=>notify(e.message))}
+   if(key==='livery'){model.applyArt(picture,next,views);cfg.livery=next;if(next)want=sideAngle(.35);artInfo();if(ui.save)ui.save(cfg).catch(e=>notify(e.message))}
   }
   updateButtons();tune()
  }
@@ -613,16 +712,28 @@ export function showCar(el,c,ui){
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();contextLost=true;cancelAnimationFrame(raf);raf=0});
  canvas.addEventListener('webglcontextrestored',()=>{contextLost=false;tune();fit()});
  const observer=new ResizeObserver(fit);observer.observe(viewport);fit();tune();
- profile(c.original||c.image).then(p=>{
+ async function loadPictures(){
+   try{
+    const p=await profile(c.original||c.image);
+    if(stopped)return;
+    picture=p;
+    if(!cfg.profile){cfg.profile=specOf({profile:p}).profile;if(c.owner)c.paint=p.color}
+   }catch{}
+   for(const key of Object.keys(slots)){
+    if(stopped)return;
+    if(c.photos?.[key])try{views[key]=await profile(c.photos[key])}catch{}
+   }
    if(stopped)return;
-   picture=p;
-   if(!cfg.profile){cfg.profile=specOf({profile:p}).profile;if(c.owner)c.paint=p.color}
-   if(cfg.livery==null)state.livery=!!(p.front&&p.back);
+   const count=Object.keys(views).length;
+   if(cfg.livery==null)state.livery=!!(picture?.front||count);
    if(!touched||tuning)want=sideAngle(tuning?0:.78);
    rebuild();reflect();updateButtons();
-   $('[data-ctl=livery]').hidden=false;
+   $('[data-ctl=livery]').hidden=!picture&&!count;
    artInfo();
+   if(count<Object.keys(c.photos||{}).length)$('#carinfo').textContent='部分补拍图未识别，照片还在本机，可以重新补拍。';
+   if(ui.save)$('#addView').disabled=false;
    tune();
- }).catch(()=>{if(!stopped)$('#carinfo').textContent='照片识别未成功，暂用所选车型模拟。建议拍清完整侧面。'});
+ }
+ loadPictures().catch(()=>{if(!stopped){$('#carinfo').textContent='图案加载失败，可返回照片重新打开。';if(ui.save)$('#addView').disabled=false}});
  return ()=>{stopped=true;clearTimeout(throttle);cancelAnimationFrame(raf);observer.disconnect();release(model.root);env.dispose();renderer.dispose();renderer.forceContextLoss()}
 }

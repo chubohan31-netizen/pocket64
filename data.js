@@ -45,7 +45,12 @@ async function tx(method,value){
    t.oncomplete=()=>resolve(r.result);t.onabort=()=>reject(new Error('保存失败，请检查设备剩余空间'));
  });
 }
-export const records={all:()=>tx('getAll'),put:v=>tx('put',v),del:v=>tx('delete',v)};
+// Keep only one copy of unchanged camera photos in IndexedDB.
+const compact=c=>c.original===c.image?{...c,original:null}:c;
+export const records={
+ all:async()=>{const all=await tx('getAll');for(const c of all)c.original??=c.image;return all},
+ put:v=>tx('put',Array.isArray(v)?v.map(compact):compact(v)),del:v=>tx('delete',v)
+};
 export function dateNow(){const t=new Date();return new Date(+t-t.getTimezoneOffset()*60000).toISOString().slice(0,10)}
 export function download(url,name){const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove()}
 export const amount=n=>n==null?'未记录':'¥'+(n/100).toLocaleString('zh-CN',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2});

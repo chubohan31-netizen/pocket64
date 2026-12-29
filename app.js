@@ -100,7 +100,7 @@ async function refresh(add=false){
  finally{if(id===seq){busy=false;gallery()}}
 }
 function go(dest='hall',author=null){
- dismiss();page=dest||'hall';target=author;query='';filter=page==='garage'?'全部':'推荐';order='默认排序';collection=[];more=false;error='';seq++;header();scope();window.scrollTo(0,0);
+ dismiss();page=dest||'hall';target=author;query='';filter=page==='garage'?'全部':'推荐';order='默认排序';collection=[];more=false;error='';seq++;header();scope();window.scrollTo(0,0);$('main').scrollTop=0;
  if(page==='studio')studio();else{busy=true;gallery();refresh()}
 }
 function ensure(fn){if(sess.user){fn();return}afterLogin=fn;auth('login')}
@@ -205,7 +205,7 @@ function edit(c){
  });
 }
 function settings(){
- modal('车库备份与恢复',`<div class="pad column"><h3>本机共 ${cars.length} 辆小车</h3><p class="minor">备份包括车库照片、车价、入手日期和私人备注。请妥善保管文件。导入时将合并到当前车库，已存在的记录会跳过。</p>${btn('export','导出车库备份','file-down','primary')}${btn('import','从备份文件恢复','file-up')}</div>`)
+ modal('车库备份与恢复',`<div class="pad column"><h3>本机共 ${cars.length} 辆小车</h3><p class="minor">备份包括入库与补拍照片、车价、入手日期和私人备注。请妥善保管文件。导入时将合并到当前车库，已存在的记录会跳过。</p>${btn('export','导出车库备份','file-down','primary')}${btn('import','从备份文件恢复','file-up')}</div>`)
 }
 $('#backup').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
@@ -217,7 +217,9 @@ $('#backup').onchange=async e=>{
    const ok=s=>typeof s==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s);
    if(!ok(c.image)||!ok(c.original)||!Object.hasOwn(shapes,c.shape)||!cats.includes(c.category)||!/^#[0-9a-f]{6}$/i.test(c.paint)||!Number.isFinite(c.ratio)||!Number.isFinite(c.created)||!['model','brand','notes','date','id'].every(k=>typeof c[k]==='string')||!(c.price===null||Number.isSafeInteger(c.price)))throw Error();
    const source=c.source||c.id;if(ids.has(source))continue;ids.add(source);
-   out.push({id:crypto.randomUUID(),source,owner:owner(),model:c.model.slice(0,56),brand:c.brand.slice(0,36),notes:c.notes.slice(0,400),date:c.date.slice(0,10),price:c.price,created:c.created,category:c.category,paint:c.paint,spec:specOf(c.spec),shape:c.shape,ratio:c.ratio,image:c.image,original:c.original})
+   const photos={};
+   for(const k of ['left','right','top'])if(c.photos?.[k]){if(!ok(c.photos[k]))throw Error();photos[k]=c.photos[k]}
+   out.push({id:crypto.randomUUID(),source,photos,owner:owner(),model:c.model.slice(0,56),brand:c.brand.slice(0,36),notes:c.notes.slice(0,400),date:c.date.slice(0,10),price:c.price,created:c.created,category:c.category,paint:c.paint,spec:specOf(c.spec),shape:c.shape,ratio:c.ratio,image:c.image,original:c.original})
   }
   if(!out.length)return notify('没有需要导入的新记录');
   if(!await ask('导入 '+out.length+' 辆小车？','导入'))return;
@@ -234,13 +236,15 @@ function publish(c){
  modal('发布到分享大厅',`<form id="publish" class="pad pane"><div class="hero"><img src="${c.image}" alt="发布预览"></div><div class="pad column"><div class="flex">${ava(sess.user.avatar)}<strong>${esc(sess.user.nick)}</strong></div>
  ${field('作品标题','title',c.model,'maxlength="60" required')}${para('分享这辆车的故事','caption','',492)}
  <div class="tags"><span>1:64</span><span>${esc(c.model)}</span>${c.brand?'<span>'+esc(c.brand)+'</span>':''}<span>${esc(c.category)}</span></div>
- <p class="minor">所有人都能看到这张照片、配文、车型、模型品牌和 3D 展示。入手价、入手日期和私人备注不会公开。</p>${bad}${submit('确认公开发布')}</div></form>`,'wide',()=>detail(c));
+ <p class="minor">所有人都能看到这张照片、配文、车型、模型品牌和 3D 展示。补拍照片、入手价、入手日期和私人备注不会公开。朋友看到的 3D 图案由发布预览图生成。</p>${bad}${submit('确认公开发布')}</div></form>`,'wide',()=>detail(c));
  form('#publish',async f=>{
   const img=await readImage(c.image);let image=resize(img,1280).toDataURL('image/jpeg',.88);
   if(image.length>1379000)image=resize(img,960).toDataURL('image/jpeg',.75);
   const {model,brand,shape,category}=c;
   let paint=c.paint,spec=c.spec;
   if(!spec?.profile)try{const p=await Promise.race([import('./photo.js').then(m=>m.profile(c.original||c.image)),new Promise(r=>setTimeout(r,1700))]);if(p){paint=p.color;spec=specOf({...spec,profile:p})}}catch{}
+  // The public 3D preview is derived from the published image alone.
+  if(c.photos&&Object.keys(c.photos).length)spec={...spec,livery:undefined};
   const r=await api('publish',{title:f.title,caption:f.caption.trim()+'\n'+packSpec(spec),image,model,brand,paint,shape,category});
   const item=publicItem(r.item);feed.unshift(item);go('hall');detail(item);notify('已发布，可以分享给朋友了');
  });
@@ -331,9 +335,9 @@ async function play(c){
  const v=modal(c.model,`<div class="pad column" id="viewer">${loading}</div>`,'viewer',()=>detail(c));
  try{
   const {showCar}=await import('./car.js');if(viewId!==v)return;
-  dispose=showCar($('#viewer'),c,{btn,icon,notify,save:!c.owner?null:async cfg=>{
-    const next={...c,spec:specOf(cfg)};
-    await records.put(next);Object.assign(c,next);await loadCars();gallery();notify('3D 设置已保存')
+  dispose=showCar($('#viewer'),c,{btn,icon,notify,ask,save:!c.owner?null:async (cfg,photos=c.photos)=>{
+    const next={...c,photos,spec:specOf(cfg)};
+    const changed=c.photos!==photos;await records.put(next);Object.assign(c,next);await loadCars();gallery();if(viewId===v)notify(changed?'补拍记录已更新':'3D 设置已保存')
   }});
  }catch(e){console.error(e);if(viewId===v)$('#viewer').innerHTML=empty('无法打开 3D 视图','请用支持 WebGL 2 的浏览器打开，或开启硬件加速。','back','返回照片')}
 }
@@ -383,9 +387,10 @@ async function link(){
 window.onhashchange=link;
 async function start(){
  try{await loadCars()}catch{notify('本机存储不可用，请关闭隐私浏览后重试')}
- go('hall');link();
+ go(!navigator.onLine&&cars.length?'garage':'hall');link();
  if(sess.key)try{const r=await api('me');remember({...sess,...r});header();gallery()}catch(e){if(e.code===401){remember({});await loadCars();go('hall');notify('请重新登录')}}
 }
 start();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
 
 
