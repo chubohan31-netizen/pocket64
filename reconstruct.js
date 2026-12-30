@@ -62,7 +62,7 @@ function patch(parent,material,fn,nu,nv,flip=false){
 export function registration(v){
  if(!v||typeof v!=='object')return;
  const out={};
- for(const [key,n] of Object.entries({height:2,plan:3,left:7,right:7,front:7,rear:5,axles:4,leftWheels:6,rightWheels:6})){
+ for(const [key,n] of Object.entries({height:2,plan:3,left:7,right:7,front:7,opposite:5,rear:5,axles:4,leftWheels:6,rightWheels:6})){
    const p=v[key];
    if(!Array.isArray(p)||p.length<2||p.length>80||p.some((r,i)=>!Array.isArray(r)||r.length!==n||r.some(a=>!Number.isFinite(a)||a<-.32||a>1.32)||(i&&!key.endsWith('Wheels')&&r[0]<=p[i-1][0])))continue;
    out[key]=p.map(r=>r.slice())
@@ -219,16 +219,29 @@ export function rebuild(parent,views,input){
 // Use the photo looking into each end, and the plan silhouette to shape the return.
  for(const [f,k] of [[-1,'front'],[1,'rear']]){
   const x=f<0?A:Z,src=k==='front'&&cal.frontSource?cal.frontSource:k,pts=cal[k],mat=mats[src];
-  const r=radius(x),edge=limb(x),base=lower(x);
+  const edge=limb(x),base=lower(x);
+  // On a front three-quarter view the distant lamp may occupy only a
+  // few pixels. Use the other photograph for that corner, if available.
+  const other=src==='left'?'right':'left',second=k==='front'&&cal.frontSource&&mats[other]&&cal.opposite;
+  const join=src==='right'?.70:.30;
   const sideView=mat&&scan(views[src],true);
-  const endPt=(u,v)=>{
+  const endPt=(u,v,swap=false)=>{
    const across=2*u-1,h=lerp(base,edge,v)+(1-across**6)*step*v;
    const z=lerp(skinZ(x,h),topZ(x),ease(v,.92,1))*across;
    const level=limit(h/peak(x));
    const s=f<0?u:1-u;
    let tu=s,tv=1-level;
-   if(pts){
-    const a=s<.5?1:3,first=s<.5?0:.5,amount=(s-first)*2;
+   if(swap&&second){
+    const t=src==='right'?(s-join)/(1-join):s/join;
+    tu=lerp(curve(second,v,1),curve(second,v,3),t);
+    tv=lerp(curve(second,v,2),curve(second,v,4),t)
+   }else if(pts){
+    const a=s<.5?1:3;
+    const first=s<.5?(second&&src==='left'?join:0):.5;
+    const last=s<.5?.5:(second&&src==='right'?join:1);
+    const dist=limit((s-first)/(last-first));
+    const amount=second&&src==='left'&&s>=.5?dist*(.68+.32*dist):
+      second&&src==='right'&&s<.5?dist*(1.32-.32*dist):dist;
     if(pts[0].length===7){
      tu=lerp(curve(pts,v,a),curve(pts,v,a+2),amount);
      tv=lerp(curve(pts,v,a+1),curve(pts,v,a+3),amount)
@@ -244,7 +257,11 @@ export function rebuild(parent,views,input){
    const bow=(f<0?A:1-Z)*(1-across**4)*(.69+.31*Math.sin(Math.PI*v));
    return [x-.5+f*bow,H*h,z,tu,tv]
   };
-  patch(root,mat||neutral,endPt,48,30,f>0);
+  if(second){
+   for(const [lo,hi,swap] of [[0,join,src==='left'],[join,1,src==='right']]){
+     patch(root,swap?mats[other]:mat,(u,v)=>endPt(lerp(lo,hi,u),v,swap),Math.round((hi-lo)*60),30)
+   }
+  }else patch(root,mat||neutral,endPt,48,30,f>0);
   for(const top of [0,1])patch(root,top?mats.top:dark,(u,v)=>{
    const a=endPt(u,top),b=top?roof(x,2*u-1):[x-.5,H*floorY(x),radius(x)*(2*u-1),0,0];
    return [lerp(a[0],b[0],v),lerp(a[1],b[1],v),lerp(a[2],b[2],v),b[3]+f*(1-v)*(1-(2*u-1)**4)*.019,b[4]]

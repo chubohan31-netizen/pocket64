@@ -8,7 +8,7 @@ const atlas=1536,coverHeight=768,tile=512,band=384,colourHeight=304;
 const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 const clamp=(v,l,h)=>Math.min(h,Math.max(l,v));
 const scalars=['width','rise','bonnet','hinge','latch','sill','belt','glass','nose','tail','crown'];
-const curves={height:[2,16],plan:[3,9],left:[7,12],right:[7,12],front:[7,6],rear:[5,5],axles:[4,2],leftWheels:[6,2],rightWheels:[6,2]};
+const curves={height:[2,16],plan:[3,9],left:[7,11],right:[7,11],front:[7,6],rear:[5,5],axles:[4,2],leftWheels:[6,2],rightWheels:[6,2],opposite:[5,5]};
 // Only the measured numbers from a manually registered model are portable.
 // A normal capture can be measured afresh from the shared photographs.
 function encode(v){
@@ -29,14 +29,15 @@ function decode(code){
  function get(){if(p>=bytes.length)throw Error();const n=bytes[p++];return n===255?undefined:(n-36)/182}
  for(const k of scalars)v[k]=get();
  for(const [k,[cols,max]] of Object.entries(curves)){
-  const n=bytes[p++];if(n>max||n===1)throw Error();
+  if(k==='opposite'&&bytes.length===p)break;
+  const n=bytes[p++];if(n>max+((k==='left'||k==='right')?1:0)||n===1)throw Error();
   if(n)v[k]=Array.from({length:n},()=>Array.from({length:cols},get))
  }
  if(bytes.length!==p)throw Error();
  return v
 }
 export function parseView(item){
- const m=item.caption?.match(/〔P64\.3\/(\d{1,4}(?:,\d{1,4}){6})\/([a-zA-Z0-9+/=]{0,496})〕$/);
+ const m=item.caption?.match(/〔P64\.3\/(\d{1,4}(?:,\d{1,4}){6})\/([a-zA-Z0-9+/=]{0,530})〕$/);
  if(!m||item.ratio!==1)return item;
  try{
   const [cover,...sizes]=m[1].split(',').map(Number);

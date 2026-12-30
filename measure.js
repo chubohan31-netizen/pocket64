@@ -134,11 +134,12 @@ export function measure(views){
   }
   return marks
  }
- let frontExtent=0;
+ const sources=[];
+ const pair=!views.front&&inputs.length===2&&inputs.every(({a,b,w})=>a.y>b.y+8&&a.x-a.rx*1.64>w*.12);
  for(const d of inputs){
   const {a,b,mirror,w,h}=d,key=mirror?'right':'left';
   const unit=x=>mirror?1-x/w:x/w;
-  const edge=clip(a.x-a.rx*2.35,2,a.x*.91);
+  const edge=clip(a.x-a.rx*(pair?1.64:2.35),2,a.x*.91);
   const tail=clip(b.x+b.rx*1.9,b.x+3,w-2);
   const side=[];
   for(let i=0;i<=20;i++){
@@ -147,14 +148,14 @@ export function measure(views){
    const px=clip(depth,3,w-4);
    const maximum=rise*r/radius;
    const hi=corrected[i*2][1];
-   const low=y+r*.57,top=Math.max(d.top[Math.round(px)]+1.1,y+r-maximum*(hi-.018));
+   const low=Math.min(y+r*.57,d.bottom[Math.round(px)]-1),top=Math.max(d.top[Math.round(px)]+1.1,y+r-maximum*(hi-.018));
    const middle=Math.max(top+2,low-maximum*(marks.belt-.11));
    const offset=clip((r/radius)*width*.48*slope(d),-r*.89,r*.89);
    side.push([t,unit(px),clip(low/h,.04,.97),unit(clip(px+offset*.34,3,w-3)),middle/h,unit(clip(px+offset,3,w-3)),top/h])
   }
   marks[key]=side;
   marks[key+'Wheels']=[a,b].map(o=>[unit(o.x),o.y/h,(mirror?-1:1)*o.rx/w,o.ry/h,(mirror?1:-1)*o.shear*o.ry/w,0]);
-  if(!views.front&&a.y>b.y&&edge>frontExtent&&edge>w*.12){
+  if(!views.front&&a.y>b.y&&edge>w*.12){
     const levels=[];
     for(let i=0;i<=4;i++){
       const y=i/4;
@@ -168,7 +169,30 @@ export function measure(views){
       }
       levels.push(line)
     }
-    marks.frontSource=key;marks.front=levels;frontExtent=edge;
+    sources.push({levels,key,edge,mirror,unit});
+  }
+ }
+ if(sources.length){
+  const [main,alt]=sources.sort((a,b)=>b.edge-a.edge);
+  marks.frontSource=main.key;
+  marks.front=main.levels;
+  if(pair&&alt){
+    // Centre the grille on the less foreshortened photo and reserve the
+    // outer 30% for the better-resolved corner from the other side.
+    for(const row of marks.front){
+      const j=main.mirror?5:1;
+      row[j]=main.unit(main.edge*(.042+.058*row[0]));
+      row[j+1]=row[j+1]*.54+row[4]*.46;
+      row[3]=main.unit(main.edge*(.205+.05*row[0]));
+      row[4]-=.018;
+      const lamp=main.mirror?2:6;
+      row[lamp]-=.08*row[0]
+    }
+    marks.opposite=alt.levels.map(row=>{
+      const j=alt.mirror?1:5,edge=row[j],y=row[j+1]-.096*row[0],x=alt.unit(alt.edge*.24);
+      const inner=y*.85+row[4]*.15;
+      return alt.mirror?[row[0],edge,y,x,inner]:[row[0],x,inner,edge,y]
+    })
   }
  }
  return marks
