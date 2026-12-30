@@ -216,8 +216,6 @@ dialog,dialog.wide,dialog.viewer{width:100%;margin:auto 0 0;border-radius:24px 2
 .thumb.on .studio-tile{outline:3px solid var(--accent);outline-offset:2px}
 .extras{justify-content:center;gap:24px}
 .extras .on{color:var(--accent-text)}
-.profileInfo img{width:60px;height:44px;border-radius:10px;object-fit:cover}
-.profileInfo{max-width:650px;margin:0 auto}
 .mobile-search{flex-basis:100%}
 @media(max-width:700px){
 #viewer{gap:12px}
@@ -232,23 +230,12 @@ dialog,dialog.wide,dialog.viewer{width:100%;margin:auto 0 0;border-radius:24px 2
 .extras{justify-content:space-around;gap:8px}
 .extras button{font-size:.81rem;gap:4px}
 .extras svg{width:18px}
-.profileInfo{margin:0}
-.profileInfo small{font-size:.8rem}
 }
 
 
-#tuner{gap:12px;max-width:680px;width:100%;margin-inline:auto}
-#tuner .field{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px}
-#tuner input{grid-column:1/-1;padding:0 8px}
-#tuner .pair{gap:10px 17px}
-#tuner output{font-variant-numeric:tabular-nums;color:var(--label-2);font-size:.87rem}
-#tuner .soft{flex:1;padding:0 10px}
 summary{font-size:.93rem;color:var(--label-2);cursor:pointer;line-height:44px}
 #top .mark{width:34px}
 @media(max-width:700px){
- #viewer.tuning .viewport{height:min(34dvh,340px);aspect-ratio:auto}
- #tuner{gap:9px}
- #tuner .switch button{font-size:.875rem}
  .viewport .tools{flex-direction:row-reverse;gap:6px;right:10px;top:9px}
  .viewport .tools .round{width:44px;background:#ffffffd9}
  #viewer .scene-rail{padding-inline:4px}
@@ -285,7 +272,6 @@ summary{font-size:.93rem;color:var(--label-2);cursor:pointer;line-height:44px}
  .extras svg{display:none}
  .car-controls button{font-size:.8rem}
  #tabs button{font-size:.71rem}
- #tuner .soft{font-size:.85rem}
  .title{font-size:.86rem}
  .meta .avatar{width:18px;height:18px}
  .meta button{font-size:.726rem}
@@ -300,10 +286,74 @@ summary{font-size:.93rem;color:var(--label-2);cursor:pointer;line-height:44px}
 .photoSheet .between{gap:6px}
 @media(max-width:360px){.photoSheet .between{gap:2px}.photoSheet #photoSave{padding:0 12px}.photoSheet #zoomReset{font-size:.8rem}}
 @media(max-width:899px) and (orientation:landscape){main{padding-inline:max(20px,env(safe-area-inset-left)) max(20px,env(safe-area-inset-right))}.zoomPhoto{height:55dvh}}
-#moreViews{width:100%;max-width:620px;margin-inline:auto;gap:12px}
-#moreViews [data-slot].has::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
-#moreViews #slotPreview{height:62px;width:94px;object-fit:contain;background:var(--fill-2);border-radius:12px}
-#addView{padding-inline:15px}
-.profileInfo{width:100%}
-#viewer.tuning .viewport{max-height:40dvh}
-@media(max-width:360px){#moreViews .primary,#moreViews .soft{padding:0 10px}#moreViews .switch button{font-size:.84rem}#addView{padding-inline:11px}}
+.photoRefs{display:flex;align-items:center;justify-content:center;gap:9px}
+.photoRefs button{flex:1;max-width:112px;min-width:0;display:grid;gap:3px;justify-content:stretch;font-size:.75rem;color:var(--label-2)}
+.photoRefs img{width:100%;height:53px;object-fit:contain;border-radius:11px;background:#edf0f4;padding:5px}
+#viewer #carinfo{max-width:640px;margin-inline:auto;text-align:center}
+#viewer .viewport{min-height:220px}
+#viewer .viewport .tools{z-index:1}
+@media(max-width:700px){.photoRefs{gap:5px}.photoRefs img{height:44px}
+#viewer{gap:10px}#viewer .viewport{height:clamp(215px,36dvh,415px);aspect-ratio:auto}
+#viewer #carinfo{font-size:.78rem}#viewer .scene-rail{padding-block:5px}
+#viewer .scene-rail button{min-width:0;white-space:nowrap}
+#viewer .extras button{font-size:.84rem}}
+/* Capture, check and refine real photographs. */
+#sheet.scan{width:min(550px,100%)}
+.pick.scanStart{background:var(--tint);color:var(--accent-text)}
+.captureBody{gap:12px}
+#scanSlots{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+#scanSlots button{border-radius:12px;min-width:0;flex-direction:column;position:relative;gap:3px;background:var(--fill-2);font-size:.76rem;color:var(--label-2);padding:7px 2px}
+#scanSlots button.active{color:var(--accent-text);background:var(--tint);box-shadow:inset 0 0 0 2px var(--accent)}
+#scanSlots img,#scanSlots button>svg{width:94%;height:38px;object-fit:contain}
+#scanSlots button>svg{padding:10px 0}
+#scanSlots .dot{position:absolute;right:-2px;top:-4px;display:grid;place-items:center;width:16px;height:16px;background:var(--accent-fill);border-radius:50%;color:white}
+.dot svg{height:12px;width:12px;stroke-width:3}
+#scanPreview,.repairTile{width:100%;display:flex;align-items:center;justify-content:center;background:var(--fill-2);border-radius:18px;overflow:hidden}
+#scanPreview{height:clamp(142px,26dvh,300px);padding:12px}
+#scanPreview>img{object-fit:contain;max-width:100%;height:100%;filter:drop-shadow(1px 6px 4px #17191b25)}
+#scanPreview .column{align-items:center;gap:10px;color:var(--label-2)}
+#scanPreview svg{width:34px;height:34px}
+#scanHint,#scanState{text-align:center;font-size:.84rem;text-wrap:pretty}
+.repairTile{aspect-ratio:4/3;color:var(--label-2)}
+.turned{transform:rotate(180deg)}
+#slotActions{justify-content:center;gap:0 14px}
+#slotActions .changeSlot{position:relative;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:3px}
+.changeSlot select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
+.changeSlot svg{width:15px}
+#slotActions button,#slotActions label{font-size:.84rem}
+#finishScan{min-height:48px}
+#finishScan:disabled{cursor:default}
+.cutEditor canvas{border-radius:16px;width:min(100%,49dvh);align-self:center;aspect-ratio:960/870;height:auto;touch-action:none}
+.cutEditor input[type=range]{width:100%;padding:0;height:32px;accent-color:var(--accent-fill)}
+.cutEditor .flex{gap:6px}
+.cutEditor .field{font-size:.79rem}
+#edit .previewPhoto{position:relative;top:auto}
+.previewOpts{gap:4px;flex-wrap:wrap}
+.previewOpts .soft{padding:0 12px}
+#edit>.column{gap:6px}
+#edit details[open]{display:grid;gap:13px}
+.photoTools{border-block:1px solid var(--line);padding-block:2px}
+#sheet .photoTools button,.previewOpts button{font-size:.855rem}
+#sheet .photoTools svg,.previewOpts svg{width:17px}
+@media(max-width:380px){
+#scanSlots{gap:4px}
+#scanOps button{padding:0 6px}
+.captureBody{gap:8px}
+#slotActions{gap:0 9px}
+#slotActions button,#slotActions label{font-size:.775rem}
+.previewOpts .soft{padding:0 10px}
+#sheet .photoTools button,.previewOpts button{font-size:.795rem;gap:3px}
+}
+.modelConsent{padding:12px 15px;border:1px solid var(--line);border-radius:18px}
+.modelConsent label{min-height:44px;font-weight:600;cursor:pointer}
+.modelConsent input{width:22px;height:22px;margin:0;accent-color:var(--accent-fill)}
+.modelConsent small{display:block}
+.consentPhotos{display:flex;gap:5px;margin-top:10px}
+.consentPhotos img{flex:1;width:0;height:42px;background:var(--fill-2);object-fit:contain;border-radius:7px}
+.cover.hasBoard{display:block;overflow:hidden}
+.cover.hasBoard img{height:200%;object-fit:fill;transform-origin:50% 25%}
+.note .red{gap:5px;margin-inline:9px}
+#sheet .previewOpts .soft{background:var(--tint);color:var(--accent-text)}
+#viewer .extras{justify-content:space-evenly;gap:4px;flex-wrap:wrap}
+@media(max-width:490px){#viewer .extras button{gap:3px;font-size:.8rem}#viewer .extras svg{width:16px}}
+@media(max-width:372px){#viewer .extras svg{display:none}}

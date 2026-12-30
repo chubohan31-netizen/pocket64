@@ -46,9 +46,20 @@ async function tx(method,value){
  });
 }
 // Keep only one copy of unchanged camera photos in IndexedDB.
-const compact=c=>c.original===c.image?{...c,original:null}:c;
+function compact(c){
+ const k=c.coverKey;
+ const out={...c};
+ if(c.original===c.image||(k&&c.photos?.[k]===c.original))out.original=null;
+ if(k&&c.cuts?.[k]===c.cut)out.cut=null;
+ if(k&&c.masks?.[k]===c.matte)out.matte=null;
+ return out
+}
 export const records={
- all:async()=>{const all=await tx('getAll');for(const c of all)c.original??=c.image;return all},
+ all:async()=>{const all=await tx('getAll');for(const c of all){
+    c.original??=c.photos?.[c.coverKey]||c.image;
+    c.cut??=c.cuts?.[c.coverKey];
+    c.matte??=c.masks?.[c.coverKey]
+   }return all},
  put:v=>tx('put',Array.isArray(v)?v.map(compact):compact(v)),del:v=>tx('delete',v)
 };
 export function dateNow(){const t=new Date();return new Date(+t-t.getTimezoneOffset()*60000).toISOString().slice(0,10)}
@@ -63,18 +74,6 @@ export async function readImage(src){const i=new Image();i.crossOrigin='anonymou
 export async function fromFile(f){
  const u=URL.createObjectURL(f);
  try{
-  const c=resize(await readImage(u));return {image:c.toDataURL('image/jpeg',.93),ratio:c.width/c.height,paint:paintOf(c)};
+  const c=resize(await readImage(u));return {image:c.toDataURL('image/jpeg',.93),ratio:c.width/c.height};
  }finally{URL.revokeObjectURL(u)}
-}
-export function paintOf(c){
- const temp=resize(c,90),{width:w,height:h}=temp,px=temp.getContext('2d').getImageData(0,0,w,h).data;
- const cells=new Map();
- for(let y=Math.floor(h*.24);y<h*.75;y++)for(let x=Math.floor(w*.16);x<w*.84;x++){
-   const k=4*(y*w+x);if(px[k+3]<170)continue;
-   const rgb=[px[k],px[k+1],px[k+2]],hi=Math.max(...rgb),lo=Math.min(...rgb),id=rgb.map(n=>n>>5).join('');
-   const cell=cells.get(id)||[0,0,0,0,0];cell[0]+=(.45+(hi-lo)/39)*(hi<36?.25:1);cell[1]++;
-   rgb.forEach((n,j)=>cell[2+j]+=n);cells.set(id,cell);
- }
- const best=[...cells.values()].sort((a,b)=>b[0]-a[0])[0];
- return best?'#'+best.slice(2).map(n=>Math.round(n/best[1]).toString(16).padStart(2,'0')).join(''):'#d52939';
 }

@@ -1,4 +1,4 @@
-import {resize,readImage,paintOf} from './data.js';
+import {resize,readImage} from './data.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 let worker,jobs=new Map(),last=0,cacheKey,cache,timer,queued,promise;
@@ -11,7 +11,7 @@ function detect(pixels){
  }
  return new Promise((resolve,reject)=>{const id=++last;jobs.set(id,{resolve,reject});worker.postMessage({pixels,id},[pixels.buffer]);setTimeout(()=>{if(jobs.delete(id))reject(Error('抠图超时'))},45000)})
 }
-function bbox(c){
+export function bbox(c){
  const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data;
  let l=w,r=-1,t=h,b=-1;const rows=new Uint32Array(h),cols=new Uint32Array(w);
  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[4*(y*w+x)+3]>120){cols[x]++;rows[y]++}
@@ -29,61 +29,158 @@ export function isolate(src){
   const next=runIsolate(src).finally(()=>{if(next===promise)promise=null});
   promise=next;return next
 }
+// Isolate the main subject and ignore secondary islands, such as fingers near the edge.
+function primary(mask,n=320){
+ const mark=new Int32Array(mask.length),queue=new Int32Array(mask.length);
+ let label=0,best=0,score=0;
+ for(let i=0;i<mask.length;i++){
+  if(mark[i]||mask[i]<104)continue;
+  let count=1,total=0;queue[0]=i;mark[i]=++label;
+  for(let j=0;j<count;j++){
+   const a=queue[j],x=a%n,y=(a/n)|0;
+   total+=1-Math.min(.92,2.5*((x/n-.5)**2+(y/n-.5)**2));
+   for(const k of [a-n,a+n,a-1,a+1]){
+    if(mask[k]>=104&&!mark[k]&&Math.abs(x-k%n)<2){queue[count++]=k;mark[k]=label}
+   }
+  }
+  if(total>score){score=total;best=label}
+ }
+ if(score<100)throw Error('没有找到清晰的小车轮廓');
+ let l=n,t=n,r=0,b=0;
+ for(let i=0;i<mask.length;i++){
+  if(mark[i]===best){const x=i%n,y=Math.floor(i/n);l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y)}
+  else if(![i-1,i+1,i-n,i+n].some(j=>mark[j]===best))mask[i]=0
+ }
+ return {mask,l:l/n,t:t/n,w:(r-l+1)/n,h:(b-t+1)/n}
+}
+async function pass(src,rect){
+ const c=canvas(320,320),g=c.getContext('2d',{willReadFrequently:true});
+ g.imageSmoothingQuality='high';
+ const {x,y,w,h}=rect;
+ g.drawImage(src,x,y,w,h,0,0,320,320);
+ const result=primary(await detect(g.getImageData(0,0,320,320).data));
+ const im=g.createImageData(320,320);
+ result.mask.forEach((v,i)=>im.data[i*4+3]=v);
+ g.putImageData(im,0,0);
+ return {image:c,rect,box:{x:x+w*result.l,y:y+h*result.t,w:w*result.w,h:h*result.h}}
+}
+function region(w,h,q,margin=.14){
+ const x=Math.max(0,q.x-q.w*margin),y=Math.max(0,q.y-q.h*margin);
+ return {x,y,w:Math.min(w,q.x+q.w*(1+margin))-x,h:Math.min(h,q.y+q.h*(1+margin))-y}
+}
+// Smooth alpha along image edges, retaining the RGB samples of the uploaded photo.
+function refine(raw,a,q){
+ const ctx=a.getContext('2d'),u=region(a.width,a.height,q,.05),x=Math.floor(u.x),y=Math.floor(u.y),w=Math.ceil(u.w),h=Math.ceil(u.h);
+ const image=ctx.getImageData(x,y,w,h),d=image.data,s=raw.getContext('2d').getImageData(x,y,w,h).data,before=d.slice();
+ const radius=Math.max(1,Math.min(4,Math.round(Math.max(w,h)/190)));
+ for(let p=radius;p<h-radius;p++)for(let k=radius;k<w-radius;k++){
+  const i=(p*w+k)*4,alpha=before[i+3];
+  if(!alpha||alpha===255)continue;
+  let sum=0,total=0;
+  for(let v=-radius;v<=radius;v++)for(let z=-radius;z<=radius;z++){
+   const j=i+4*(v*w+z),diff=Math.abs(s[j]-s[i])+Math.abs(s[j+1]-s[i+1])+Math.abs(s[j+2]-s[i+2]),weight=1/(1+diff*diff*.0016);
+   sum+=before[j+3]*weight;total+=weight
+  }
+  d[i+3]=(sum/total-141)*1.73+127;
+ }
+ ctx.putImageData(image,x,y)
+}
+export function layers(original,alpha){
+ const cut=masked(original,alpha),box=bbox(cut);
+ if(box.empty)throw Error('请补回车身或重新框选。');
+ return {original,alpha,box,cut}
+}
+export async function fromMask(src,matte){
+ if(!matte)return isolate(src);
+ const [raw,mask]=await Promise.all([readImage(src),readImage(matte)]);
+ const original=resize(raw,1800),alpha=canvas(original.width,original.height);
+ alpha.getContext('2d').drawImage(mask,0,0,alpha.width,alpha.height);
+ return layers(original,alpha)
+}
+// Suppress stray narrow extensions beyond a top or chassis silhouette.
+function tidyEnds(a,q){
+ const g=a.getContext('2d'),w=a.width,h=a.height,data=g.getImageData(0,0,w,h),d=data.data;
+ if(q.h<q.w*1.42)return;
+ // Measure length along the vehicle rather than the rows of a tilted photo.
+ let n=0,sx=0,sy=0,xx=0,xy=0,yy=0;
+ for(let i=3;i<d.length;i+=16)if(d[i]>133){
+  const x=(i>>2)%w,y=Math.floor((i>>2)/w);n++;sx+=x;sy+=y;xx+=x*x;xy+=x*y;yy+=y*y
+ }
+ if(!n)return;
+ const angle=.5*Math.atan2(2*(xy-sx*sy/n),xx-yy-(sx*sx-sy*sy)/n);
+ const cs=Math.cos(angle),sn=Math.sin(angle),offset=w+h,rows=new Uint16Array(offset*2+2);
+ const index=(x,y)=>Math.round(x*cs+y*sn)+offset;
+ for(let i=3;i<d.length;i+=4)if(d[i]>137)rows[index((i>>2)%w,Math.floor((i>>2)/w))]++;
+ const peak=Math.max(...rows);
+ let lo=0,hi=rows.length-1;
+ while(lo<hi&&rows[lo]<peak*.15)lo++;
+ while(hi>lo&&rows[hi]<peak*.15)hi--;
+ if(hi-lo<.58*q.h)return;
+ const margin=Math.max(1,Math.round(peak*.006));
+ for(let i=3;i<d.length;i+=4)if(d[i]){
+   const j=index((i>>2)%w,Math.floor((i>>2)/w));
+   if(j<lo-margin||j>hi+margin)d[i]=0;
+   else if(j===lo-margin||j===hi+margin)d[i]*=.45;
+ }
+ g.putImageData(data,0,0)
+}
+export async function segment(original,selection=null){
+ const w=original.width,h=original.height,area=selection||{x:0,y:0,w,h};
+ let first=await pass(original,area),p=first,b=first.box;
+ if(!selection&&(b.w<.79*w||b.h<.68*h)){
+  // A second, closer pass avoids merging a wheel with the hand holding it.
+  const zone=region(w,h,b,.125);
+  try{
+   const closer=await pass(original,zone),q=closer.box;
+   if(q.w>.66*b.w&&q.h>.59*b.h&&q.w<1.12*b.w&&q.h<1.12*b.h)p=closer;
+  }catch{}
+ }
+ const a=canvas(w,h),ctx=a.getContext('2d'),r=p.rect;
+ ctx.drawImage(p.image,r.x,r.y,r.w,r.h);refine(original,a,p.box);
+ if(p.box.h>p.box.w*1.3)tidyEnds(a,p.box);
+ return layers(original,a)
+}
 async function runIsolate(src){
  if(cacheKey===src&&cache)return cache;
- const original=resize(await readImage(src),1280),w=original.width,h=original.height;
- const tiny=canvas(320,320),tc=tiny.getContext('2d');tc.drawImage(original,0,0,320,320);
- const mask=await detect(tc.getImageData(0,0,320,320).data),im=tc.createImageData(320,320);
- mask.forEach((v,i)=>{im.data[4*i+3]=v});tc.putImageData(im,0,0);
- const alpha=canvas(w,h),a=alpha.getContext('2d');a.imageSmoothingQuality='high';a.drawImage(tiny,0,0,w,h);
- const cut=masked(original,alpha),box=bbox(cut);
- if(box.empty)throw Error('没有识别到完整小车');
- cacheKey=src;cache={original,alpha,box,cut};return cache
+ const result=await segment(resize(await readImage(src),1800));
+ cacheKey=src;cache=result;return result
 }
-export async function profile(src){
- const {cut,box}=await isolate(src);
- const {x,y,w,h}=box,small=canvas(220,100),ctx=small.getContext('2d');ctx.drawImage(cut,x,y,w,h,0,0,220,100);
- const d=ctx.getImageData(0,0,220,100).data;
- // Normalized silhouette and wheel arches. Discard off-axis photos for wheel fitting.
- const estimate=(left)=>{
-   const minX=left?22:148,maxX=left?72:198;
-   const yAt=x=>{let y=99;while(y>30&&d[4*(220*y+x)+3]<145)y--;return y};
-   const bottoms=Array.from({length:maxX-minX+1},(_,i)=>yAt(i+minX));
-   let best=0,bx=0,br=0;
-   const pixel=(x,y)=>{
-    if(x<0||x>=220||y<0||y>=100)return 0;
-    const k=(Math.round(y)*220+Math.round(x))*4;
-    return d[k+3]<115?190:(d[k]*.3+d[k+1]*.6+d[k+2]*.1)
-   };
-   for(let x=minX;x<=maxX;x+=2){
-    const base=bottoms[x-minX];if(base<89)continue;
-    for(let r=13;r<=25;r+=1){
-     const ry=100*r*w/(220*h),cy=base-ry;
-     if(cy<42||cy>83)continue;
-     let score=0;
-     for(let i=0;i<22;i++){
-      const t=Math.PI*2*i/22,dx=r*Math.cos(t),dy=ry*Math.sin(t);
-      const inside=pixel(x+dx*.84,cy+dy*.84),outside=pixel(x+dx*1.125,cy+dy*1.125);
-      score+=Math.max(0,130-inside)+.8*Math.max(-25,outside-inside)
-     }
-     if(score>best){best=score;bx=x;br=r}
-    }
-   }
-   return {x:bx/220,r:br/220,confidence:best}
+export function trimCut({cut,box:q}){
+ const c=canvas(q.w,q.h);
+ c.getContext('2d').drawImage(cut,-q.x,-q.y);return c
+}
+export function contact(ctx,cut,x,y,w,h,amount=1){
+ if(!amount)return;
+ const c=canvas(128,72),g=c.getContext('2d');g.drawImage(cut,0,0,c.width,c.height);
+ const pixels=g.getImageData(0,0,c.width,c.height).data;
+ const points=[];
+ for(let j=0;j<128;j++){
+  let i=71;while(i>=0&&pixels[(128*i+j)*4+3]<145)i--;
+  if(i>=0)points.push([(j+.5)/128,(i+1)/72])
+ }
+ if(points.length<8)return;
+ const stamp=(u,v,rx,ry,opacity)=>{
+  ctx.save();ctx.translate(x+w*u,y+h*v);ctx.scale(w*rx,h*ry);
+  const radial=ctx.createRadialGradient(0,0,0,0,0,1);
+  radial.addColorStop(0,'rgba(13,16,23,'+Math.min(1,opacity*amount)+')');radial.addColorStop(1,'rgba(23,24,32,0)');
+  ctx.fillStyle=radial;ctx.fillRect(-1,-1,2,2);ctx.restore()
  };
- const first=estimate(true),second=estimate(false);
- const top=[];
- for(let x=0;x<220;x++){let row=0;while(row<100&&d[(row*220+x)*4+3]<130)row++;top.push(row)}
- const mean=(i,j)=>top.slice(i,j).reduce((a,b)=>a+b,0)/(j-i);
- const reverse=mean(20,58)<mean(162,200);
- if(reverse)top.reverse();
- const cabinStart=top.findIndex((v,i)=>i>29&&mean(i,i+9)<14);
- const cabinEnd=top.findLastIndex((v,i)=>i<204&&mean(i-8,i)<14);
- const wheels=w/h>=2.08&&Math.min(first.confidence,second.confidence)>1700&&Math.abs(first.r-second.r)<.029&&second.x-first.x>.48&&second.x-first.x<.79;
- const front=reverse?1-second.x:first.x,back=reverse?1-first.x:second.x;
- const metrics=wheels?{front,back,radius:(first.r+second.r)/2}:{};
- return {cut,box,reverse,aspect:w/h,start:cabinStart/220,end:cabinEnd/220,color:paintOf(small),...metrics}
+ for(let i=4;i<points.length-4;i+=2){
+  const [u,v]=points[i],y2=points[i-3][1]*.25+v*.5+points[i+3][1]*.25;
+  stamp(u,y2-.047,.135,.132,.052);
+  stamp(u,y2-.028,.071,.058,.135)
+ }
 }
+export function studioFrame(r){
+ const cut=trimCut(r),c=canvas(1200,900),g=c.getContext('2d');
+ const gradient=g.createLinearGradient(0,0,0,c.height);
+ for(const [t,v] of [[0,'#e9ebf0'],[.53,'#fafbfc'],[1,'#e1e4e9']])gradient.addColorStop(t,v);
+ g.fillStyle=gradient;g.fillRect(0,0,1200,900);
+ const f=Math.min(1000/cut.width,652/cut.height),w=cut.width*f,h=cut.height*f,x=(1200-w)/2,y=(900-h)/2;
+ g.imageSmoothingQuality='high';contact(g,cut,x,y,w,h);g.drawImage(cut,x,y,w,h);
+ return c.toDataURL('image/jpeg',.94)
+}
+
 export async function workshop(root,src,initial,ui,save,label,active,restore){
  const {icon,btn,notify,download,scenes}=ui;
  root.innerHTML=`<div class="pane"><div class="artboard" style="aspect-ratio:1"><canvas width="1080" height="1080" aria-label="场景预览，拖动小车可调整位置"></canvas><div class="over">正在本机提取车身，首次需载入约 15 MB…</div></div>
@@ -91,13 +188,13 @@ export async function workshop(root,src,initial,ui,save,label,active,restore){
  <label class="field"><span id="sliderTitle">车身大小</span><input type="range" id="size" min="20" max="118" value="74"></label>
  <label class="field" id="shadowLevel">投影深浅<input type="range" id="shade" min="0" max="135" value="100"></label>
  <p class="minor" id="tips">拖动小车摆放位置。轮胎落在路面上时效果更自然。</p>
- <div class="flex"><button class="round" id="undoStroke" aria-label="撤销上一笔" title="撤销上一笔" hidden>${icon('arrow-left')}</button><button class="soft" id="redo">${icon('rotate-ccw')}重置</button><button class="primary fill" id="saveScene" disabled>${label}</button></div>${restore?'<button class="minor" id="original">恢复原照片</button>':''}</div></div>`;
+ <div class="flex"><button class="round" id="undoStroke" aria-label="撤销上一笔" title="撤销上一笔" hidden>${icon('arrow-left')}</button><button class="soft" id="redo">${icon('rotate-ccw')}重置</button><button class="primary fill" id="saveScene" disabled>${label}</button></div>${restore?'<button class="minor" id="original">恢复抠图封面</button>':''}</div></div>`;
  const $=s=>root.querySelector(s),c=$('canvas'),ctx=c.getContext('2d'),sz=$('#size'),shade=$('#shade'),ok=$('#saveScene'),bg=await Promise.all(scenes.map((_,i)=>readImage('assets/bg'+i+'.webp')));
  let scene=initial,mode='move',scale=.74,brush=26,px=.5,py=.75,cut,raw,initialMask,mask,box,down=null,manual=false;
- const touches=new Map(),undo=[];let pending=0;
+ const touches=new Map(),undo=[];let pending=0,floorCut;
  function draw(){if(!pending)pending=requestAnimationFrame(()=>{pending=0;paint()})}
  function choose(i){scene=i;root.querySelectorAll('[data-scene]').forEach(b=>b.classList.toggle('on',+b.dataset.scene===i));paint()}
- function regen(){cut=masked(raw,mask);box=bbox(cut)}
+ function regen(){cut=masked(raw,mask);box=bbox(cut);floorCut=null}
  function paint(){
   const n=1080;ctx.clearRect(0,0,n,n);ctx.drawImage(bg[scene],0,0,n,n);if(!cut)return;
   if(mode!=='move'){
@@ -106,19 +203,15 @@ export async function workshop(root,src,initial,ui,save,label,active,restore){
   }
   const f=Math.min(n*scale/box.w,n*.75/box.h),w=box.w*f,h=box.h*f;
   const x=px*n-w/2,y=py*n-h;
-  const shadow=(rx,ry,alpha,dx,dy)=>{
-    ctx.save();ctx.globalAlpha=Math.min(1,shade.value/100);alpha=Math.min(1,alpha*Math.max(1,shade.value/100));ctx.translate(x+w*(.5+dx),y+h+dy);ctx.scale(rx,ry);
-    let grad=ctx.createRadialGradient(0,0,0,0,0,1);grad.addColorStop(0,'rgba(14,9,14,'+alpha+')');grad.addColorStop(.62,'rgba(13,8,12,'+alpha*.75+')');grad.addColorStop(1,'rgba(8,5,13,0)');
-    ctx.fillStyle=grad;ctx.fillRect(-1,-1,2,2);ctx.restore()
-  };
-  shadow(w*.63,h*.16,.4,scene===1?.045:0,-h*.042);shadow(w*.51,h*.085,.84,0,-h*.04);
+  if(!floorCut)floorCut=trimCut({cut,box});
+  contact(ctx,floorCut,x,y,w,h,shade.value/100);
   const base=cut;
   const lx=x-box.x*f,ly=y-box.y*f;
   if(scene===2){ctx.save();ctx.translate(0,2*(y+h)-4);ctx.scale(1,-1);ctx.globalAlpha=.17;ctx.filter='blur(6px)';ctx.drawImage(base,lx,ly,raw.width*f,raw.height*f);ctx.restore()}
   ctx.drawImage(base,lx,ly,raw.width*f,raw.height*f)
  }
  let fit;choose(initial);
- try{const r=await isolate(src);raw=r.original;initialMask=r.alpha}
+ try{const r=await fromMask(src,ui.matte);raw=r.original;initialMask=r.alpha}
  catch(e){
   raw=resize(await readImage(src),1280);initialMask=canvas(raw.width,raw.height);initialMask.getContext('2d').fillRect(0,0,raw.width,raw.height);manual=true
  }
@@ -161,7 +254,7 @@ export async function workshop(root,src,initial,ui,save,label,active,restore){
    m.globalCompositeOperation=mode==='erase'?'destination-out':'source-over';m.lineCap='round';m.lineWidth=brush*1080/c.clientWidth/fit;m.beginPath();m.moveTo(...to(down));m.lineTo(...to(p));m.stroke();cut=masked(raw,mask)
   }down=p;draw()
  };
- ok.onclick=async()=>{setMode('move');if(box.empty)return notify('请先恢复车身');ok.disabled=true;try{await save(c.toDataURL('image/jpeg',.94))}catch(e){notify(e.message)}finally{ok.disabled=false}};
+ ok.onclick=async()=>{setMode('move');if(box.empty)return notify('请先恢复车身');ok.disabled=true;try{await save(c.toDataURL('image/jpeg',.94),mask.toDataURL('image/png'))}catch(e){notify(e.message)}finally{ok.disabled=false}};
  if(restore)$('#original').onclick=restore;
  return ()=>{down=null;undo.length=0;touches.clear();cancelAnimationFrame(pending)}
 }
