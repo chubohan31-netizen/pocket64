@@ -1,3 +1,4 @@
+import {neutralCut} from './appearance.js';
 import {resize,readImage} from './data.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
@@ -145,6 +146,12 @@ async function runIsolate(src){
  const result=await segment(resize(await readImage(src),1800));
  cacheKey=src;cache=result;return result
 }
+export function releaseLayers(r){
+ // Only release the stack we own. A cached cutout may be requested again
+ // on the very next tap (for example on a repeat selection).
+ if(cache===r){cacheKey=cache=null}
+ for(const c of [r.original,r.alpha,r.cut])if(c?.getContext)c.width=1
+}
 export function trimCut({cut,box:q}){
  const c=canvas(q.w,q.h);
  c.getContext('2d').drawImage(cut,-q.x,-q.y);return c
@@ -172,7 +179,7 @@ export function contact(ctx,cut,x,y,w,h,amount=1){
  }
 }
 export function studioFrame(r){
- const cut=trimCut(r),c=canvas(1200,900),g=c.getContext('2d');
+ const cut=neutralCut(trimCut(r)),c=canvas(1200,900),g=c.getContext('2d');
  const gradient=g.createLinearGradient(0,0,0,c.height);
  for(const [t,v] of [[0,'#e9ebf0'],[.53,'#fafbfc'],[1,'#e1e4e9']])gradient.addColorStop(t,v);
  g.fillStyle=gradient;g.fillRect(0,0,1200,900);
@@ -203,12 +210,12 @@ export async function workshop(root,src,initial,ui,save,label,active,restore){
   }
   const f=Math.min(n*scale/box.w,n*.75/box.h),w=box.w*f,h=box.h*f;
   const x=px*n-w/2,y=py*n-h;
-  if(!floorCut)floorCut=trimCut({cut,box});
+  if(!floorCut)floorCut=neutralCut(trimCut({cut,box}));
   contact(ctx,floorCut,x,y,w,h,shade.value/100);
-  const base=cut;
-  const lx=x-box.x*f,ly=y-box.y*f;
-  if(scene===2){ctx.save();ctx.translate(0,2*(y+h)-4);ctx.scale(1,-1);ctx.globalAlpha=.17;ctx.filter='blur(6px)';ctx.drawImage(base,lx,ly,raw.width*f,raw.height*f);ctx.restore()}
-  ctx.drawImage(base,lx,ly,raw.width*f,raw.height*f)
+  const base=floorCut;
+  const lx=x,ly=y;
+  if(scene===2){ctx.save();ctx.translate(0,2*(y+h)-4);ctx.scale(1,-1);ctx.globalAlpha=.17;ctx.filter='blur(6px)';ctx.drawImage(base,lx,ly,w,h);ctx.restore()}
+  ctx.drawImage(base,lx,ly,w,h)
  }
  let fit;choose(initial);
  try{const r=await fromMask(src,ui.matte);raw=r.original;initialMask=r.alpha}

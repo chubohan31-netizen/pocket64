@@ -2,7 +2,7 @@
 // hinge tracks, never the capture files, WebGL stage or private garage record.
 const align=n=>Math.ceil(n/4)*4;
 export function toGLB({root,doors,hood}){
- const doc={asset:{version:'2.0',generator:'Pocket64'},scene:0,scenes:[{nodes:[0]}],nodes:[],meshes:[],materials:[],images:[],textures:[],accessors:[],bufferViews:[],buffers:[],animations:[]};
+ const doc={extensionsUsed:['KHR_materials_unlit'],asset:{version:'2.0',generator:'Pocket64'},scene:0,scenes:[{nodes:[0]}],nodes:[],meshes:[],materials:[],images:[],textures:[],accessors:[],bufferViews:[],buffers:[],animations:[]};
  const chunks=[],materialMap=new Map(),nodes=new Map();
  let size=0;
  function store(array,target){
@@ -30,7 +30,7 @@ export function toGLB({root,doors,hood}){
    const source=doc.images.push({bufferView:store(file),mimeType:'image/png'})-1;
    pbrMetallicRoughness.baseColorTexture={index:doc.textures.push({source})-1}
   }
-  const id=doc.materials.push({pbrMetallicRoughness,doubleSided:true})-1;
+  const id=doc.materials.push({pbrMetallicRoughness,doubleSided:true,extensions:{KHR_materials_unlit:{}}})-1;
   materialMap.set(m,id);return id
  }
  function visit(o){

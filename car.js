@@ -33,16 +33,13 @@ export async function showCar(el,c,ui){
  const model=rebuild(scene,photos,c.marks);
  const missing=directions.filter(k=>!photos[k]&&!(k==='front'&&model.front));
  $('#carinfo').textContent=Object.keys(photos).length+' 个实拍角度 · '+(!photos.front&&model.front?'车头由斜拍估算。':'')+(missing.length?'缺少'+missing.map(k=>names[k]).join('、')+'照片。':'')+'开合为模拟，内部未拍摄。';
- const ambient=new T.HemisphereLight(0xffffff,0xeeeeff,2.72);scene.add(ambient);
- const key=new T.DirectionalLight(0xffffff,.51);key.position.set(-2,4,1);scene.add(key);
- const rim=new T.DirectionalLight(0xf2f6ff,.33);rim.position.set(1,2,-4);scene.add(rim);
  const shadows=[shadow(scene,6.75,3.5,.32),shadow(scene,5.94,2.52,.64),shadow(scene,5.06,2.18,.72)];
  shadows.forEach((s,i)=>s.position.y=.005*i-.013);
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const state={left:false,right:false,hood:false,rotate:false};
  let stopped=false,contextLost=false,raf=0,lastTime=0,current=-1,spin=0,zoom=1,az=photos.left?-.79:-pi+.79,want=az,alt=.295,elev=alt;
  const angles={left:0,right:0,hood:0},pointers=new Map();
- const images=scenes.slice(1).map((_,i)=>{const img=new Image();img.src='assets/bg'+i+'.webp';return img});
+ const images=ui.preview?[]:scenes.slice(1).map((_,i)=>{const img=new Image();img.src='assets/bg'+i+'.webp';return img});
  function fit(){
   const w=viewport.clientWidth,h=viewport.clientHeight;if(w<1||h<1)return;
   renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();wake()
@@ -80,10 +77,13 @@ export async function showCar(el,c,ui){
   if(elev<0&&current>=0)sceneMode(-1);wake()
  }
  function sceneMode(i){
+  const reframe=(i<0)!==(current<0);
   current=i;el.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('on',+b.dataset.view===i));
   viewport.style.background=i<0?'':`center 56% / cover url("assets/bg${i}.webp")`;
-  ambient.intensity=[2.72,2.55,2.83,1.83,2.55][i+1];key.color.setHex([0xffffff,0xffd9c6,0xfff9e6,0xbf92ff,0xffd8b8][i+1]);
-  key.intensity=i===2?1.1:.51;hint.hidden=true;wake()
+  // The outdoor views share the exact same foreground. Keep the user's
+  // framing and do not re-render their model when changing only the photo.
+  hint.hidden=true;
+  if(reframe)wake()
  }
  function download(){
   const photo=document.createElement('canvas'),ctx=photo.getContext('2d'),w=photo.width=canvas.width,h=photo.height=canvas.height;
@@ -116,7 +116,14 @@ export async function showCar(el,c,ui){
   buttons();wake()
  }
  el.querySelectorAll('[data-ctl]').forEach(b=>b.onclick=()=>toggle(b.dataset.ctl));
- el.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{const i=+b.dataset.view;sceneMode(i);elev=i<0?.29:.19;zoom=i<0?1:.95;wake()});
+ el.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
+   const i=+b.dataset.view;
+   if(current<0&&i>=0){
+    if(elev<.034||Math.abs(elev-.295)<.01)elev=.19;
+    if(zoom===1)zoom=.95
+   }else if(current>=0&&i<0&&zoom===.95){zoom=1;if(Math.abs(elev-.19)<.01)elev=.295}
+   sceneMode(i)
+ });
  el.querySelectorAll('[data-pose]').forEach(b=>b.onclick=()=>{interact();zoom=1;const k=b.dataset.pose;face(({left:0,right:-pi,front:-pi/2,rear:pi/2,top:0,bottom:0})[k],k==='top'?1.565:k==='bottom'?-1.565:.04)});
  if(ui.capture)$('#addView').onclick=ui.capture;
  let travel=0;
@@ -153,6 +160,11 @@ export async function showCar(el,c,ui){
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();contextLost=true;cancelAnimationFrame(raf);raf=0});
  canvas.addEventListener('webglcontextrestored',()=>{contextLost=false;fit()});
 
-const ro=new ResizeObserver(fit);ro.observe(viewport);fit();
+ if(ui.preview){
+  viewport.querySelector('.tools')?.remove();
+  for(const item of Array.from(el.children))if(item!==viewport)item.remove();
+  hint.remove()
+ }
+ const ro=new ResizeObserver(fit);ro.observe(viewport);fit();
  return ()=>{stopped=true;cancelAnimationFrame(raf);ro.disconnect();const mats=new Set();scene.traverse(o=>{o.geometry?.dispose();if(o.material)mats.add(o.material)});for(const m of mats){m.map?.dispose();m.dispose()}renderer.dispose();renderer.forceContextLoss()}
 }

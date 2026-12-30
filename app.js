@@ -158,10 +158,10 @@ const blank=()=>({model:'',brand:'',price:null,shape:'sedan',paint:'#858585',dat
 function pick(source){
  filesAction=source;
  modal('拍照入库',`<div class="column pad">
- <button class="pick" data-act="file" data-id="camera">${icon('camera')}<span>拍一张照片<small>自动去除背景，保留原车涂装</small></span></button>
- <button class="pick" data-act="file" data-id="album">${icon('images')}<span>从相册选择<small>${source==='scene'?'选择一张车模照片':'可一次选同一辆车的 1–6 个角度'}</small></span></button>
- ${source==='scene'?'':`<button class="pick scanStart" data-act="startScan">${icon('scan-line')}<span>多角度拍摄<small>按指引拍车侧、车顶和车头或车尾，重建 3D</small></span></button>`}
- <small>让小车尽量占满画面。拍侧面时，镜头与车门等高，拍全两个车轮。</small></div>`)
+ ${source==='scene'?'':`<button class="pick scanStart" data-act="startScan">${icon('scan-line')}<span>拍照建模<small>跟着提示拍 3–6 个角度，自动抠图建模</small></span></button>`}
+ <button class="pick" data-act="file" data-id="album">${icon('images')}<span>从相册选择<small>${source==='scene'?'选择一张车模照片':'一次选多张，自动识别角度，无需排序'}</small></span></button>
+ <button class="pick" data-act="file" data-id="camera">${icon('camera')}<span>拍一张照片<small>自动抠图，之后也能补拍建模</small></span></button>
+ <small>用柔和的自然光，关掉闪光灯。拍全车身，尽量让小车占满画面。${source==='scene'?'':'建模至少需侧面、车顶和车头或车尾各一张。'}</small></div>`)
 }
 const processing=msg=>`<div class="pad column"><div class="empty column">${icon('loader-circle','loader')}<strong>${msg}</strong><small>照片只在本机处理。首次需下载约 15 MB 的识别模型。</small></div></div>`;
 async function scan(c,batch=[],resume=null){
@@ -190,7 +190,7 @@ for(const id of ['album','camera'])$('#'+id).onchange=async e=>{
   const {photo}=await import('./capture.js'),s=await photo(original);if(v!==viewId)return;
   const {frame}=await import('./angles.js');if(v!==viewId)return;
   const car={...blank(),...data,...frame(s.r),original};
-  if(s.slot){car.coverKey=s.slot;car.cuts={[s.slot]:car.cut};car.photos={[s.slot]:original};car.masks={[s.slot]:car.matte}}
+  if(s.slot){car.coverKey=s.slot;car.turn={[s.slot]:s.turn};car.cuts={[s.slot]:car.cut};car.photos={[s.slot]:original};car.masks={[s.slot]:car.matte}}
   edit(car)
  }catch(e){
   if(v!==viewId)return;
@@ -499,5 +499,3 @@ if('serviceWorker' in navigator){
  if(sw.controller)sw.addEventListener('controllerchange',()=>{if(!sheet.open&&!$('#confirm').open)location.reload()},{once:true});
  sw.register('./sw.js',{updateViaCache:'none'}).catch(()=>{})
 }
-
-

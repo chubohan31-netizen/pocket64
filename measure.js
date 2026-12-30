@@ -1,3 +1,4 @@
+import {planView,registerDoors,sideMapping} from './calibration.js';
 // Estimate the projected wheel ellipses on the two sides independently.
 // All sampling is performed on a small copy, keeping full-resolution pixels for rendering.
 const clip=(x,l,h)=>Math.min(h,Math.max(l,x));
@@ -67,7 +68,7 @@ function sidePixels(image,mirror,fast=false){
   }
   return best||wheel
  }
- return {a:fast?a:refine(a),b:fast?b:refine(b),w,h,top,bottom,mirror}
+ return {a:fast?a:refine(a),b:fast?b:refine(b),w,h,top,bottom,mirror,read}
 }
 export function measure(views){
  const inputs=['left','right'].map(k=>views[k]&&sidePixels(views[k],k==='right')).filter(Boolean);
@@ -78,18 +79,19 @@ export function measure(views){
  const ref=inputs.reduce((m,d)=>m.b.x-m.a.x>d.b.x-d.a.x?m:d);
  const slope=({a,b})=>(b.y-a.y)/(b.x-a.x);
  const interval=ref.b.x-ref.a.x;
- const slant=Math.abs(slope(ref))>.15||ref.a.x>ref.w*.32||ref.b.x<ref.w*.69;
+ const oblique=d=>Math.abs(slope(d))>.15||d.a.x>d.w*.32||d.b.x<d.w*.69;
+ const slant=oblique(ref);
  const relative=slant?clip(interval/ref.w+.019,.565,.655):interval/ref.w;
- const anchor=clip((ref.a.x+(ref.w-ref.b.x))*.5/ref.w,.13,.25);
+ const anchor=clip((ref.a.x+(ref.w-ref.b.x))*.5/ref.w,.13,Math.min(.25,(1-relative)*.52));
  const front=slant?anchor:clip(ref.a.x/ref.w,.12,.26),back=slant?front+relative:clip(ref.b.x/ref.w,.7,.885);
- const radius=clip((ref.a.ry+ref.b.ry)*.5/ref.w*(slant?.898:1),.05,.111);
+ const radius=clip((ref.a.ry+ref.b.ry)*.5/ref.w*(slant?.953:1),.05,.111);
  const marks={width,rise,axles:[[front,radius,0,0],[back,radius,0,0]]};
  // The farther wheel generally appears smaller. Use the ground line to
  // regularise the two radii when chrome or a dark wheel well masks the rim.
  const perspective=d=>{
    const observed=d.a.ry/d.b.ry,delta=d.a.y-d.b.y;
    const projected=1+delta/(d.h*.98);
-   return slant?clip(observed*.26+projected*.74,.67,1.51):clip(observed,.89,1.12)
+   return oblique(d)?clip(observed*.26+projected*.74,.67,1.51):clip(observed,.89,1.12)
  };
  const get=(d,t)=>{
   const {a,b,w}=d,k=(t-front)/(back-front);
@@ -99,26 +101,34 @@ export function measure(views){
   const y=a.y+(x-a.x)*slope(d),r=clip(a.ry*(1+(1/depth-1)*factor),10,34);
   return {x,y,r}
  };
- const best=inputs.slice().sort((a,b)=>Math.abs(slope(a))-Math.abs(slope(b)))[0];
- const pts=[];
- const skew=clip(Math.abs(slope(best)),0,.63),frontNear=best.a.y>best.b.y;
- const projected=best.b.x-best.a.x,along=projected/(back-front);
- const excess=clip((best.w-along)/best.w,0,.45);
- for(let i=0;i<=40;i++){
-  const t=i/40;
-  const {x,y,r}=get(best,t);
-  // Sample the far roof edge independently from the visible side plane.
-  // Their projected offsets are opposite when the camera looks from behind.
-  const edge=slant?clip((frontNear?t:1-t)*(1-excess*.32)+excess*.06,.012,.988):x/best.w;
-  const col=slant?(frontNear?edge:1-edge)*best.w:x;
-  const upper=best.top[Math.round(col)];
-  const parallax=slant?clip(skew*3.5+excess*4.8,0,1.85):0;
-  pts.push([t,Math.max(.4,(y+r-upper)/r-parallax)])
- }
- const high=Math.max(...pts.map(p=>p[1]));
- const corrected=pts.map(([t],i)=>{
-  const s=pts.slice(Math.max(0,i-1),i+2);
-  return [t,clip(s.reduce((n,p)=>n+p[1],0)/s.length/high,.31,1)]
+ // Merge the two independent elevations after deprojection. Prefer the
+ // less oblique view at disagreement, especially near the bumpers.
+ const profiles=inputs.map(d=>{
+  const pts=[],slanted=oblique(d);
+  const skew=clip(Math.abs(slope(d)),0,.63),frontNear=d.a.y>d.b.y;
+  const projected=d.b.x-d.a.x,along=projected/(back-front);
+  const excess=clip((d.w-along)/d.w,0,.45);
+  const weight=1/(1+skew*skew*18+excess*5);
+  for(let i=0;i<=40;i++){
+   const t=i/40,{x,y,r}=get(d,t);
+   const edge=clip((frontNear?t:1-t)*(1-excess*.32)+excess*.06,.012,.988);
+   const col=slanted?(frontNear?edge:1-edge)*d.w:x;
+   const upper=d.top[Math.round(col)];
+   const parallax=slanted?clip(skew*3.5+excess*4.8,0,1.85):0;
+   pts.push(Math.max(.4,(y+r-upper)/r-parallax))
+  }
+  const high=Math.max(...pts);
+  const height=pts.map((v,i)=>{
+   const local=pts.slice(Math.max(0,i-1),i+2);
+   return clip(local.reduce((n,p)=>n+p,0)/local.length/high,.31,1)
+  });
+  return {weight,height}
+ }).sort((a,b)=>b.weight-a.weight);
+ const [main,secondary]=profiles;
+ const corrected=main.height.map((value,i)=>{
+  const delta=secondary?secondary.height[i]-value:0;
+  const weight=secondary?secondary.weight/(main.weight+secondary.weight):0;
+  return [i/40,value+clip(delta,-.075,.075)*weight]
  });
  marks.height=corrected;
  marks.belt=clip((corrected[4][1]+corrected[7][1])*.5,.41,.69);
@@ -127,35 +137,19 @@ export function measure(views){
    marks.nose=clip(width*.1,.022,.062);marks.tail=1-marks.nose;
    marks.glass=clip(end.width/end.height*.63,.64,.83)
  }
- if(!slant){
-  for(const {a,b,mirror,w,h} of inputs){
-   const key=mirror?'right':'left';
-   marks[key+'Wheels']=[a,b].map(o=>[mirror?1-o.x/w:o.x/w,o.y/h,(mirror?-1:1)*o.rx/w,o.ry/h,(mirror?1:-1)*o.shear*o.ry/w,0])
-  }
-  return marks
- }
+ planView(views,marks);
+ const doorEdges=registerDoors(inputs,marks,perspective);
  const sources=[];
  const pair=!views.front&&inputs.length===2&&inputs.every(({a,b,w})=>a.y>b.y+8&&a.x-a.rx*1.64>w*.12);
  for(const d of inputs){
   const {a,b,mirror,w,h}=d,key=mirror?'right':'left';
   const unit=x=>mirror?1-x/w:x/w;
-  const edge=clip(a.x-a.rx*(pair?1.64:2.35),2,a.x*.91);
+  const near=a.y>b.y+6&&a.x-a.rx*1.64>w*.105;
+  const edge=clip(a.x-a.rx*(near?1.61:2.35),2,a.x*.91);
   const tail=clip(b.x+b.rx*1.9,b.x+3,w-2);
-  const side=[];
-  for(let i=0;i<=20;i++){
-   const t=i/20,{x,y,r}=get(d,t);
-   const depth=t<front?edge+(a.x-edge)*t/front:t>back?b.x+(tail-b.x)*(t-back)/(1-back):x;
-   const px=clip(depth,3,w-4);
-   const maximum=rise*r/radius;
-   const hi=corrected[i*2][1];
-   const low=Math.min(y+r*.57,d.bottom[Math.round(px)]-1),top=Math.max(d.top[Math.round(px)]+1.1,y+r-maximum*(hi-.018));
-   const middle=Math.max(top+2,low-maximum*(marks.belt-.11));
-   const offset=clip((r/radius)*width*.48*slope(d),-r*.89,r*.89);
-   side.push([t,unit(px),clip(low/h,.04,.97),unit(clip(px+offset*.34,3,w-3)),middle/h,unit(clip(px+offset,3,w-3)),top/h])
-  }
-  marks[key]=side;
+  if(oblique(d))marks[key]=sideMapping(d,marks,get,doorEdges.get(d),edge,tail);
   marks[key+'Wheels']=[a,b].map(o=>[unit(o.x),o.y/h,(mirror?-1:1)*o.rx/w,o.ry/h,(mirror?1:-1)*o.shear*o.ry/w,0]);
-  if(!views.front&&a.y>b.y&&edge>w*.12){
+  if(!views.front&&oblique(d)&&a.y>b.y&&edge>w*.12){
     const levels=[];
     for(let i=0;i<=4;i++){
       const y=i/4;
@@ -168,6 +162,12 @@ export function measure(views){
        line.push(unit(l),clip(Math.max(t0+1,ground-fascia*y)/h,.012,.98))
       }
       levels.push(line)
+    }
+    if(!pair){
+     // Keep the photographed grille offset toward the far edge in a
+     // three-quarter view. Use the entire visible headlight just once.
+     const q=clip(1-(b.x-a.x)/(.67*w),0,.56);
+     for(const row of levels)row[3]=unit(edge*clip(.5-.84*q+.04*row[0],.18,.48))
     }
     sources.push({levels,key,edge,mirror,unit});
   }
@@ -182,15 +182,15 @@ export function measure(views){
     for(const row of marks.front){
       const j=main.mirror?5:1;
       row[j]=main.unit(main.edge*(.042+.058*row[0]));
-      row[j+1]=row[j+1]*.54+row[4]*.46;
+      row[j+1]=row[j+1]*.83+row[4]*.17;
       row[3]=main.unit(main.edge*(.205+.05*row[0]));
-      row[4]-=.018;
+      row[4]+=.009-.013*row[0];
       const lamp=main.mirror?2:6;
-      row[lamp]-=.08*row[0]
+      row[lamp]-=.061*row[0]
     }
     marks.opposite=alt.levels.map(row=>{
-      const j=alt.mirror?1:5,edge=row[j],y=row[j+1]-.096*row[0],x=alt.unit(alt.edge*.24);
-      const inner=y*.85+row[4]*.15;
+      const j=alt.mirror?1:5,edge=row[j],y=row[j+1]-.071*row[0],x=alt.unit(alt.edge*.24);
+      const inner=y*.78+row[4]*.22+.01;
       return alt.mirror?[row[0],edge,y,x,inner]:[row[0],x,inner,edge,y]
     })
   }
@@ -204,22 +204,4 @@ export function guessSide(c){
  const height=t=>found.bottom[t]-found.top[t];
  const score=[30,36,42,48,54].reduce((sum,i)=>sum+height(i)-height(found.w-1-i),0);
  return score>0?'right':'left'
-}
-
-// Suggest a slot using silhouette, wheel alignment, tail lights and brightness.
-// Each assignment is visible and can be changed before saving.
-export function suggest(c){
- const w=c.width,h=c.height;
- const ctx=c.getContext('2d'),px=ctx.getImageData(0,0,w,h).data;let n=0,sum=0,red=0,rpos=0;
- for(let j=0;j<h;j+=3)for(let i=0;i<w;i+=3){
-  const k=(w*j+i)*4;if(px[k+3]<170)continue;
-  const [r,g,b]=[px[k],px[k+1],px[k+2]];n++;sum+=r*.28+g*.57+b*.15;
-  if(r>112&&r>g*1.62&&r>b*1.28){red++;rpos+=i}
- }
- if(h>w*1.18)return sum/Math.max(n,1)<102?'bottom':'top';
- if(w/h<1.54)return red>n*.009?'rear':'front';
- const wheels=guessSide(c);
- if(!wheels)return sum/Math.max(n,1)<93?'bottom':'top';
- if(red>n*.002&&red<n*.13&&Math.abs(rpos/red/w-.5)>.31)return rpos/red>w*.5?'left':'right';
- return wheels
 }

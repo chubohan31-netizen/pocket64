@@ -1,4 +1,3 @@
-import {suggest} from './measure.js';
 import {readImage} from './data.js';
 import {fromMask,trimCut,studioFrame} from './photo.js';
 
@@ -82,9 +81,10 @@ export async function upgrade(c){
    out.cuts[k]=preview(p).cut;
    out.masks={...out.masks,[k]:p.alpha.toDataURL('image/png')}
  }catch{}
- const key=suggest(trimCut(r));
+ const {inspect}=await import('./recognize.js');
+ const {slot:key,turn}=inspect(trimCut(r));
  if(key&&!out.cuts[key]){
-  out.coverKey=key;
+  out.coverKey=key;out.turn={...c.turn,[key]:turn};
   out.photos={...c.photos,[key]:original};
   out.cuts[key]=out.cut;
   out.masks={...out.masks,[key]:out.matte}

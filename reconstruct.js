@@ -1,3 +1,4 @@
+import {neutralViews} from './appearance.js';
 import * as T from './assets/three.module.js';
 import {measure} from './measure.js';
 import {asCanvas,straight,directions} from './angles.js';
@@ -40,7 +41,7 @@ function photoMaterial(c){
  }
  g.drawImage(c,0,0);
  const texture=new T.CanvasTexture(layer);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
- return new T.MeshStandardMaterial({map:texture,side:T.DoubleSide,metalness:0,roughness:.83})
+ return new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false})
 }
 function node(parent,x=0,y=0,z=0){
  const g=new T.Group();g.position.set(x,y,z);parent.add(g);return g
@@ -94,7 +95,7 @@ function sideProfile(im,reverse){
 }
 export function rebuild(parent,views,input){
  const cal=registration(input||measure(views))||{},mats={};
- for(const [k,v] of Object.entries(views))mats[k]=photoMaterial(v);
+ for(const [k,v] of Object.entries(neutralViews(views)))mats[k]=photoMaterial(v);
  const sideSamples=['left','right'].filter(k=>views[k]).map(k=>sideProfile(views[k],k==='right'));
  const plan=scan(views.top),end=views.rear||views.front,face=scan(end,true);
  const floor=views.bottom&&scan(views.bottom);
@@ -108,9 +109,9 @@ export function rebuild(parent,views,input){
  const sideH=avg(sideSamples.map(s=>s.peak));
  const H=limit(cal.rise||lerp(rearH,sideH,Math.abs(rearH-sideH)<.06?.54:.19),.16,.62);
  const length=4.6,root=node(parent);root.scale.setScalar(length);
- const dark=new T.MeshStandardMaterial({color:0x222329,roughness:1,side:T.DoubleSide});
+ const dark=new T.MeshBasicMaterial({color:0x222329,side:T.DoubleSide});
  const shade=new T.MeshBasicMaterial({color:0x16181c,side:T.DoubleSide});
- const neutral=new T.MeshStandardMaterial({color:0x77787a,side:T.DoubleSide,roughness:.8});
+ const neutral=new T.MeshBasicMaterial({color:0x77787a,side:T.DoubleSide});
  const A=limit(cal.nose??.025,.012,.11),Z=limit(cal.tail??.975,.88,.988);
  const measureY=x=>limit(cal.height?curve(cal.height,x):avg(sideSamples.map(s=>s.hi(x))),.255,1.02);
  const along=(f,n)=>Array.from({length:n},(_,i)=>[i/(n-1),f(i/(n-1))]);
