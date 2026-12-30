@@ -36,7 +36,7 @@ export function capture(root,c,ui,batch=[]){
  <div class="flex" id="scanOps"><button class="primary fill" id="take">${icon('camera')}拍照</button><button class="soft fill" id="files">${icon('images')}从相册选</button></div>
  <div class="flex wrap" id="slotActions"><label class="minor changeSlot">调整角度 ${icon('chevron-down')}<select id="toSlot" aria-label="调整照片所属角度">${directions.map(k=>`<option value="${k}">${names[k]}</option>`).join('')}</select></label>
  <button class="minor" id="turnSlot">调转车头</button><button class="minor" id="brushSlot">修边</button><button class="minor" id="toCover">设为封面</button><button class="red" id="removeSlot">移除</button></div>
- <p id="scanState" class="minor" role="status"></p><button id="finishScan" class="black"></button>
+ <p id="scanState" data-model-progress class="minor" role="status"></p><button hidden id="retryBatch" class="primary">重新载入并继续抠图</button><button id="finishScan" class="black"></button>
  <input id="scanFile" type="file" accept="image/*" multiple hidden><input id="scanCamera" type="file" accept="image/*" capture="environment" hidden>
  </div><div hidden id="maskEditor"></div>`;
  async function modelPreview(){
@@ -105,6 +105,7 @@ export function capture(root,c,ui,batch=[]){
   if(fixed&&draft.cuts[slot]&&!await ask('替换'+names[slot]+'照片？','替换','保存前仍可关闭本页放弃修改。'))return;
   if(closed)return;
   stopPreview();notice='';const pending=[];
+  const retry=$('#retryBatch');retry.hidden=true;retry.onclick=null;
   let failed=0;
   try{
    for(const [i,file] of entries.entries()){
@@ -114,6 +115,12 @@ export function capture(root,c,ui,batch=[]){
     let s;
     try{s=await photo(file)}catch(e){
      if(closed)return;
+     if(e.setupFailed){
+      notice=e.message;
+      retry.hidden=false;
+      retry.onclick=()=>accept(entries,auto);
+      return
+     }
      if(multi){failed++;continue}
      const original=(await fromFile(file)).image;
      const r=await repair(original,null);

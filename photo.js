@@ -3,14 +3,44 @@ import {resize,readImage} from './data.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 let worker,jobs=new Map(),last=0,cacheKey,cache,timer,queued,promise;
+function endWorker(){
+ clearTimeout(timer);
+ worker?.terminate();worker=null
+}
+function unavailable(){
+ endWorker();
+ const error=Object.assign(Error('识别模型未能载入，请检查网络后重试。'),{setupFailed:true});
+ for(const job of jobs.values())job.reject(error);
+ jobs.clear()
+}
 function detect(pixels){
  clearTimeout(timer);
  if(!worker){
   worker=new Worker(new URL('mask-worker.js',import.meta.url));
-  worker.onmessage=e=>{const {id,error,mask}=e.data,j=jobs.get(id);if(!j)return;jobs.delete(id);error?j.reject(Error(error)):j.resolve(mask);if(!jobs.size)timer=setTimeout(()=>{worker.terminate();worker=null},45000)};
-  worker.onerror=()=>{for(const job of jobs.values())job.reject(Error('无法载入抠图模型'));jobs.clear();worker.terminate();worker=null};
+  worker.onmessage=e=>{
+   const {id,error,mask,progress,setupFailed}=e.data;
+   if(setupFailed)return unavailable();
+   if(!jobs.size)return;
+   // A moving download must not expire just because the phone is slow.
+   clearTimeout(timer);
+   if(progress!=null){
+    for(const el of document.querySelectorAll('[data-model-progress]')){
+     el.textContent=progress===100?'正在启动本机识别…':'载入本机识别模型 '+progress+'%';
+    }
+   }else{
+    const job=jobs.get(id);
+    if(job){jobs.delete(id);error?job.reject(Error(error)):job.resolve(mask)}
+    for(const el of document.querySelectorAll('[data-model-progress]'))el.textContent='照片只在本机处理。'
+   }
+   timer=jobs.size?setTimeout(unavailable,90000):setTimeout(endWorker,45000)
+  };
+  worker.onerror=unavailable
  }
- return new Promise((resolve,reject)=>{const id=++last;jobs.set(id,{resolve,reject});worker.postMessage({pixels,id},[pixels.buffer]);setTimeout(()=>{if(jobs.delete(id))reject(Error('抠图超时'))},45000)})
+ return new Promise((resolve,reject)=>{
+  const id=++last;
+  jobs.set(id,{resolve,reject});timer=setTimeout(unavailable,90000);
+  worker.postMessage({pixels,id},[pixels.buffer])
+ })
 }
 export function bbox(c){
  const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data;
@@ -190,7 +220,7 @@ export function studioFrame(r){
 
 export async function workshop(root,src,initial,ui,save,label,active,restore){
  const {icon,btn,notify,download,scenes}=ui;
- root.innerHTML=`<div class="pane"><div class="artboard" style="aspect-ratio:1"><canvas width="1080" height="1080" aria-label="场景预览，拖动小车可调整位置"></canvas><div class="over">正在本机提取车身，首次需载入约 15 MB…</div></div>
+ root.innerHTML=`<div class="pane"><div class="artboard" style="aspect-ratio:1"><canvas width="1080" height="1080" aria-label="场景预览，拖动小车可调整位置"></canvas><div class="over">正在本机提取车身，首次使用需下载识别模型…</div></div>
  <div class="pad column"><div class="quad">${scenes.map((t,i)=>`<button class="thumb" data-scene="${i}"><img src="assets/bg${i}.webp" alt="">${t}</button>`).join('')}</div><div class="switch"><button data-mode="move" class="on">${icon('move')}移动</button><button data-mode="erase">${icon('eraser')}擦除</button><button data-mode="fix">${icon('brush')}恢复</button></div>
  <label class="field"><span id="sliderTitle">车身大小</span><input type="range" id="size" min="20" max="118" value="74"></label>
  <label class="field" id="shadowLevel">投影深浅<input type="range" id="shade" min="0" max="135" value="100"></label>

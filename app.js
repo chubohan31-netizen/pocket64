@@ -163,7 +163,7 @@ function pick(source){
  <button class="pick" data-act="file" data-id="camera">${icon('camera')}<span>拍一张照片<small>自动抠图，之后也能补拍建模</small></span></button>
  <small>用柔和的自然光，关掉闪光灯。拍全车身，尽量让小车占满画面。${source==='scene'?'':'建模至少需侧面、车顶和车头或车尾各一张。'}</small></div>`)
 }
-const processing=msg=>`<div class="pad column"><div class="empty column">${icon('loader-circle','loader')}<strong>${msg}</strong><small>照片只在本机处理。首次需下载约 15 MB 的识别模型。</small></div></div>`;
+const processing=msg=>`<div class="pad column"><div class="empty column">${icon('loader-circle','loader')}<strong>${msg}</strong><small role="status" data-model-progress>照片只在本机处理。首次使用需下载识别模型。</small></div></div>`;
 async function scan(c,batch=[],resume=null){
  const prev=resume|| (c.owner?()=>detail(c):()=>pick());
  const v=modal('多角度拍摄','<div class="pad" id="scanFlow"></div>','scan',prev);
@@ -181,10 +181,13 @@ for(const id of ['album','camera'])$('#'+id).onchange=async e=>{
   if(files.length>6)return notify('同一辆车一次最多选 6 张照片');
   return scan(blank(),files)
  }
+ return takePhoto(files[0])
+};
+async function takePhoto(file){
  const v=modal('提取小车',processing('正在从照片中抠出车身'),' ',()=>pick(filesAction));
  let original;
  try{
-  const data=await fromFile(files[0]);if(v!==viewId)return;
+  const data=await fromFile(file);if(v!==viewId)return;
   original=data.image;
   if(filesAction==='scene'){filesAction=null;editScene({...blank(),...data,model:'新小车'},true);return}
   const {photo}=await import('./capture.js'),s=await photo(original);if(v!==viewId)return;
@@ -195,9 +198,15 @@ for(const id of ['album','camera'])$('#'+id).onchange=async e=>{
  }catch(e){
   if(v!==viewId)return;
   if(!original){pick();notify('无法读取这张照片，请换用 JPEG、PNG 或 WebP。');return}
+  if(e.setupFailed){
+   modal('载入未完成',`<div class="pad column"><p>${esc(e.message)} 照片仍在本机。</p><button class="primary" id="retryPhoto">重试</button><button class="soft" id="manualPhoto">手动修边</button></div>`,'',()=>pick(filesAction));
+   $('#retryPhoto').onclick=()=>takePhoto(file);
+   $('#manualPhoto').onclick=()=>repairCover({...blank(),original});
+   return
+  }
   repairCover({...blank(),original})
  }
-};
+}
 async function repairCover(c,resume){
  const prev=resume||(c.owner?()=>detail(c):()=>pick());
  const v=modal('修整抠图','<div class="pad" id="repair"></div>','scan',prev);

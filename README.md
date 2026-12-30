@@ -36,7 +36,7 @@ python -m http.server 8746 --bind 127.0.0.1
 ```
 
 - 可以从手机浏览器添加到主屏幕。首次联网载入后，`sw.js` 缓存应用界面，使用场景和 3D 后按需缓存静态资源。浏览器保留相应缓存时，可以离线打开本机车库，账号与分享大厅需要联网。更新前端时请同步递增 `sw.js` 中的缓存版本。
-- 前端由 GitHub Pages 从 `main` 分支根目录部署。使用支持 WebGL 2、WebAssembly SIMD 和 IndexedDB 的现代浏览器。首次抠图会下载约 15 MB 的识别资源。静态资源缓存后可离线查看车库，在线大厅仍需联网。手机相机与账号功能请在 HTTPS 页面使用。
+- 前端由 GitHub Pages 从 `main` 分支根目录部署。使用支持 WebGL 2、WebAssembly SIMD 和 IndexedDB 的现代浏览器。首次抠图会并行载入识别资源。支持 gzip 流解压的浏览器约需下载 7.6 MB，旧浏览器约 15 MB。下载进度显示在入库界面，网络中断后可以在当前页面保留已选照片并重试。静态资源缓存后可离线查看车库，在线大厅仍需联网。手机相机与账号功能请在 HTTPS 页面使用。
 - `app.js` 负责界面和流程，`data.js` 管理本机数据和大厅请求，`mask-worker.js` 与 `photo.js` 在本机抠图和合成背景。`capture.js` 和 `recognize.js` 管理实拍视角与自动分配，`appearance.js` 处理偏色，`measure.js`、`calibration.js` 与 `reconstruct.js` 估算透视、生成三角网格并映射照片，`car.js` 负责 3D 交互，`glb.js` 导出模型。`public-view.js` 只将用户同意公开的封面、抠图和轮廓校准参数打包到现有的帖子图片及配文中。系统字体、深浅色、减少动态效果和手机导航参考 [Apple 人机界面指南](https://developer.apple.com/design/human-interface-guidelines/)。
 - [公开大厅服务](https://pocket64-hall.bluewaterbuck64.chatgpt.site) 使用 Sites 独立部署。`server/worker.mjs` 为线上 v2 的 Worker 源码，`server/0000_hall.sql` 和 `server/0001_accounts.sql` 为按顺序应用的建表文件。GitHub Pages 只托管源码和前端，无法执行 Worker。
 - 自建服务时在 Cloudflare Workers 运行环境绑定 D1 为 `DB`、R2 为 `BUCKET`，执行上述两次数据库迁移。将 Worker 的 `web` 和根路径重定向改为自己的前端来源与路径，将前端 `data.js` 的 `apiURL` 指向自己的后端。官方接口仅接受官方 Pages 来源的写入，本地预览可浏览和操作本机车库。
@@ -44,6 +44,6 @@ python -m http.server 8746 --bind 127.0.0.1
 ## 资源来源
 
 - [Three.js r187](https://github.com/mrdoob/three.js) 和 [Lucide 0.468.0](https://github.com/lucide-icons/lucide) 的模块、图标子集和许可在 `assets/`。
-- [ONNX Runtime Web 1.17.3](https://github.com/microsoft/onnxruntime) 与 [U²-NetP](https://github.com/xuebinqin/U-2-Net) 模型在 `assets/ml/`，使用 [rembg 发布的 ONNX 权重](https://github.com/danielgatis/rembg/releases/tag/v0.0.0)。相应许可包含在该目录。
+- [ONNX Runtime Web 1.17.3](https://github.com/microsoft/onnxruntime) 与 [U²-NetP](https://github.com/xuebinqin/U-2-Net) 模型在 `assets/ml/`，使用 [rembg 发布的 ONNX 权重](https://github.com/danielgatis/rembg/releases/tag/v0.0.0)。相应许可包含在该目录。`ort-wasm-simd.wasm.gz` 是同目录原始 WASM 的无损 gzip 压缩包。更换资源后同步更新 `mask-worker.js` 中的文件长度和 `sw.js` 的缓存版本。
 - `assets/s1.webp` 至 `s12.webp` 由图像生成工具制作。画面主题为掌心微距车模、雨夜城市、沙地越野、桌面与街景微缩摄影，保留玩具车可见的模型比例、接缝和轮胎细节。
 - `assets/bg0.webp` 至 `bg3.webp` 由图像生成工具制作。场景为落樱覆盖的街道、海边浅沙、霓虹湿路和暖光车库，采用低机位、近处空地和远景虚化，为车模合成留出前景。
