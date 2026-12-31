@@ -74,6 +74,8 @@ export async function readImage(src){const i=new Image();i.crossOrigin='anonymou
 export async function fromFile(f){
  const u=URL.createObjectURL(f);
  try{
-  const c=resize(await readImage(u));return {image:c.toDataURL('image/jpeg',.93),ratio:c.width/c.height};
+  const c=resize(await readImage(u));
+  try{return {image:c.toDataURL('image/jpeg',.93),ratio:c.width/c.height}}
+  finally{c.width=1}
  }finally{URL.revokeObjectURL(u)}
 }

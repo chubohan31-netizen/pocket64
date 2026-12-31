@@ -1,9 +1,9 @@
 import {fromFile,readImage,resize} from './data.js';
-import {directions,names,hints,ready,needed,counts,preview} from './angles.js';
-import {isolate,fromMask,layers,segment,studioFrame,trimCut,releaseLayers} from './photo.js';
-import {inspect,groupShots} from './recognize.js';
+import {directions,names,hints,ready,needed,counts,preview,asCanvas} from './angles.js';
+import {isolate,fromMask,layers,segment,studioFrame,trimCut,releaseLayers,standRegion,isolateCar} from './photo.js';
+import {inspect,groupShots,shortlist} from './recognize.js';
 
-const sequence=['left','top','rear','right','front','bottom'];
+const sequence=['left','top','rear','right','front'];
 function nextSlot(c){
  const need=!c.cuts.left&&!c.cuts.right?'left':!c.cuts.top?'top':!c.cuts.rear&&!c.cuts.front?'rear':null;
  return need||sequence.find(k=>!c.cuts[k])
@@ -15,25 +15,26 @@ export async function photo(src){
  const original=typeof src==='string'?src:(await fromFile(src)).image;
  const r=await isolate(original),body=trimCut(r);
  if(body.width<24||body.height<24)throw Error('车身太小，请靠近后重拍。');
- return {original,r,cut:body.toDataURL('image/png'),...inspect(body)}
+ try{return {original,r,cut:body.toDataURL('image/png'),...inspect(body)}}
+ finally{body.width=1}
 }
 const badge=(icon,n,on)=>`<span class="dot${on?' yes':''}">${on?icon('check'):n}</span>`;
 export function capture(root,c,ui,batch=[]){
  const {icon,notify,ask,save}=ui;
  const draft={...c,cuts:{...c.cuts},photos:{...c.photos},masks:{...c.masks},turn:{...c.turn}};
  let slot=nextSlot(draft)||c.coverKey||'left',busy=false,closed=false,coverKey=c.coverKey;
- let display=false,dispose,manual=false,notice='';
+ let display=!batch.length&&ready(draft),dispose,manual=false,notice='';
  function stopPreview(){
   dispose?.();dispose=null;
   $('#scanPreview')?.replaceChildren()
  }
  const $=s=>root.querySelector(s);
  root.innerHTML=`<div class="captureBody column">
- <div class="between"><strong id="step"></strong><div class="flex"><small id="total"></small><button id="review" class="minor" hidden>看 3D</button></div></div>
+ <div class="scanHeading"><strong id="step"></strong><small id="total"></small><button id="baseSlot" type="button" class="minor" aria-label="底盘，可选"></button><button id="review" class="minor" hidden>看 3D</button></div>
  <div id="scanSlots"></div>
  <div id="scanPreview"></div>
  <p class="minor" id="scanHint"></p>
- <div class="flex" id="scanOps"><button class="primary fill" id="take">${icon('camera')}拍照</button><button class="soft fill" id="files">${icon('images')}从相册选</button></div>
+ <div class="flex" id="scanOps"><button class="primary fill" id="files">${icon('images')}批量选图</button><button class="soft fill" id="take">${icon('camera')}拍照</button></div>
  <div class="flex wrap" id="slotActions"><label class="minor changeSlot">调整角度 ${icon('chevron-down')}<select id="toSlot" aria-label="调整照片所属角度">${directions.map(k=>`<option value="${k}">${names[k]}</option>`).join('')}</select></label>
  <button class="minor" id="turnSlot">调转车头</button><button class="minor" id="brushSlot">修边</button><button class="minor" id="toCover">设为封面</button><button class="red" id="removeSlot">移除</button></div>
  <p id="scanState" data-model-progress class="minor" role="status"></p><button hidden id="retryBatch" class="primary">重新载入并继续抠图</button><button id="finishScan" class="black"></button>
@@ -62,7 +63,11 @@ export function capture(root,c,ui,batch=[]){
   const filled=counts(draft),has=!!draft.cuts[slot],ok=ready(draft);
   display=display&&ok;
   $('#step').textContent=display?'正在建模':has?names[slot]+'抠图':'拍摄'+names[slot];
-  $('#total').textContent=filled+' / 6 个角度';
+  $('#total').textContent=filled?filled+' 个角度':'';
+  const base=$('#baseSlot');
+  base.textContent=draft.cuts.bottom?'底盘 ✓':'底盘可选';
+  base.setAttribute('aria-pressed',String(!display&&slot==='bottom'));
+  base.onclick=()=>{manual=true;slot='bottom';display=false;notice='';render()};
   $('#review').hidden=!ok||display;
   $('#scanSlots').innerHTML=sequence.map((key,i)=>`<button data-angle="${key}" class="${!display&&key===slot?'active':''}" aria-pressed="${!display&&key===slot}">${draft.cuts[key]?`<img src="${draft.cuts[key]}" alt="">`:icon('plus')}<span>${names[key]}</span>${draft.cuts[key]?badge(icon,i+1,true):''}</button>`).join('');
   for(const b of root.querySelectorAll('[data-angle]'))b.onclick=()=>{manual=true;slot=b.dataset.angle;display=false;notice='';render()};
@@ -76,7 +81,8 @@ export function capture(root,c,ui,batch=[]){
   $('#toCover').hidden=slot===coverKey;$('#brushSlot').hidden=!draft.photos[slot];
   $('#take').innerHTML=icon('camera')+(display&&next?'补拍'+names[next]:has?'重拍'+names[slot]:'拍'+names[slot]);
   $('#scanOps').hidden=display&&!next;
-  $('#scanState').textContent=notice||(ok?(display?(next?'补拍'+names[next]+'可还原更多细节。点上方照片可修边或调整角度。':'六面已齐，点上方照片可修边或调整角度。'):'点「看 3D」预览。需要时可调整角度或修边。'):'还需要'+needed(draft)+'。可先入库，稍后补拍。');
+  $('#files').className=display?'soft fill':'primary fill';
+  $('#scanState').textContent=notice||(ok?(display?'已自动匹配，点上方照片可调整。':'点「看 3D」预览，或选择照片修边。'):'建模还需'+needed(draft)+'。可一次选完，不用排序。');
   $('#finishScan').textContent=c.owner?(ok?'保存并查看 3D':'保存照片'):(ok?'下一步 · 填写收藏信息':'先用照片入库');
   $('#finishScan').disabled=!draft.cut&&!filled
  }
@@ -87,7 +93,7 @@ export function capture(root,c,ui,batch=[]){
   if(text)$('#scanState').textContent=text
  }
  function assign(key,s){
-  draft.cuts[key]=s.cut;draft.photos[key]=s.original;draft.masks[key]=s.matte||s.r.alpha.toDataURL('image/png');
+  draft.cuts[key]=s.cut;draft.photos[key]=s.original;draft.masks[key]=s.matte||s.r?.alpha.toDataURL('image/png');
   draft.turn[key]=['top','bottom'].includes(key)?s.turn||0:0;
   if(s.r&&(!draft.cut||coverKey===key))setCover(key,s.r);
   draft.marks=undefined
@@ -97,23 +103,63 @@ export function capture(root,c,ui,batch=[]){
   draft.original=draft.photos[key];draft.cut=draft.cuts[key];draft.matte=draft.masks[key];draft.ratio=4/3;draft.scene=false;draft.version=3;
   draft.image=studioFrame(r)
  }
+ // Old single-view covers can include a wide plinth, which made a
+ // frontal photo look like a side view. Recover it in the draft before
+ // matching new pictures. The saved car changes only on explicit save.
+ async function revisitCover(){
+  if(!draft.cut||!draft.original||draft.marks||ready(draft)||(!coverKey&&counts(draft)))return false;
+  const previous=coverKey;
+  if(previous&&draft.cuts[previous]!==draft.cut)return false;
+  const body=await asCanvas(draft.cut);
+  const stand=standRegion(body);
+  if(!stand&&previous)return false;
+  let r;
+  try{
+   if(stand){
+    const old=await fromMask(draft.original,draft.matte);
+    r=await isolateCar(old);
+    if(r===old)return false
+   }
+   const hint=inspect(r?trimCut(r):body),key=hint.slot;
+   if(hint.scores[key]<.62||(previous!==key&&draft.cuts[key]))return false;
+   const update={...hint,original:draft.original,cut:r?preview(r).cut:draft.cut,matte:r?r.alpha.toDataURL('image/png'):draft.matte,r:null};
+   if(previous&&key!==previous){
+    for(const obj of [draft.cuts,draft.photos,draft.masks,draft.turn])delete obj[previous]
+   }
+   coverKey=key;
+   assign(key,update);
+   if(r){
+    draft.matte=draft.masks[key];draft.cut=draft.cuts[key];
+    if(!draft.scene)setCover(key,r)
+   }
+   return true
+  }finally{if(r)releaseLayers(r)}
+ }
  async function accept(list,auto){
-  if(!list.length||busy)return;
+  if(!list.length||busy||closed)return;
   const entries=Array.from(list),multi=entries.length>1;
-  if(entries.length>6){notify('一次最多选择 6 张照片');return}
   const fixed=!auto&&!multi&&(manual||!!draft.cuts[slot]);
   if(fixed&&draft.cuts[slot]&&!await ask('替换'+names[slot]+'照片？','替换','保存前仍可关闭本页放弃修改。'))return;
   if(closed)return;
-  stopPreview();notice='';const pending=[];
+  stopPreview();notice='';let pending=[];
+  $('#step').textContent='自动匹配中';
+  $('#scanHint').textContent='正在按角度挑选清晰的照片…';
+  $('#slotActions').hidden=true;
   const retry=$('#retryBatch');retry.hidden=true;retry.onclick=null;
   let failed=0;
+  // Compare only retained sources. The shortlist has at most twelve items.
   try{
    for(const [i,file] of entries.entries()){
     if(closed)return;
     lock(true,'照片只在本机处理，首次使用需下载识别模型。');
     $('#scanPreview').innerHTML=`<div class="column">${icon('loader-circle','loader')}<span>提取车身 ${i+1} / ${entries.length}</span></div>`;
     let s;
-    try{s=await photo(file)}catch(e){
+    try{
+     const original=(await fromFile(file)).image;
+     if(closed)return;
+     if(!fixed&&pending.some(item=>item.original===original))continue;
+     s=await photo(original)
+    }catch(e){
      if(closed)return;
      if(e.setupFailed){
       notice=e.message;
@@ -132,24 +178,33 @@ export function capture(root,c,ui,batch=[]){
     // exceed a phone's memory budget before the renderer even starts.
     const matte=s.r.alpha.toDataURL('image/png');
     releaseLayers(s.r);
-    pending.push({...s,r:null,matte})
+    const item={...s,r:null,matte};
+    pending=fixed?[item]:shortlist(pending,item)
    }
    if(closed)return;
+   const repaired=!fixed&&pending.length>0&&await revisitCover().catch(()=>false);
+   if(closed)return;
    const matched=fixed?[[slot,pending[0]]]:groupShots(pending,draft.cuts);
-   if(!matched.length&&pending.length&&multi&&!Object.values(draft.cuts).some(Boolean))matched.push([pending[0].slot,pending[0]]);
-   const ignored=pending.length-matched.length;
+   const ignored=entries.length-failed-matched.length;
    if(fixed&&Object.entries(draft.cuts).some(([k,v])=>k!==slot&&v===pending[0].cut)){
     notice='这张照片已经在另一个角度使用，请换一张。';return
    }
    for(const [key,s] of matched)assign(key,s);
-   if(matched.length){
+   if(matched.length||repaired){
     const key=(!draft.cut||(!c.owner&&auto))?['left','right','front','rear','top','bottom'].find(k=>draft.photos[k]):coverKey;
     if(key&&draft.photos[key]&&(!draft.cut||key!==coverKey||matched.some(([k])=>k===key))){const r=await fromMask(draft.photos[key],draft.masks[key]);setCover(key,r);releaseLayers(r)}
     slot=nextSlot(draft)||coverKey||matched[0][0];
-    display=ready(draft);manual=false
+    manual=false
    }
-   if(failed||ignored){
-    notice=(failed?failed+' 张未能提取车身。':'')+(ignored?ignored+' 张角度重复或不明确。':'')+(ready(draft)?'可点选角度补拍。':'还需要'+needed(draft)+'，可点选角度单张补拍。')
+   display=ready(draft);
+   const summary=[];
+   if(repaired)summary.push('已重新识别原封面');
+   if(matched.length)summary.push('已匹配 '+matched.length+' 个角度');
+   if(ignored)summary.push('跳过 '+ignored+' 张重复或不明确的照片');
+   if(failed)summary.push(failed+' 张未能提取车身');
+   if(summary.length&&(multi||auto||ignored||failed||repaired)){
+    if(!ready(draft))summary.push('建模还需'+needed(draft));
+    notice=summary.join('，')+'。'
    }
   }catch(e){notice=e.message||'读取失败，请用 JPEG 或 PNG。'}
   finally{if(!closed){lock(false);render()}}

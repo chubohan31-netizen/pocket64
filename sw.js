@@ -1,5 +1,5 @@
 // Increment when changing the app shell. This worker never caches the hall or personal photos.
-const prefix='pocket64-static-',current=prefix+'6',base=self.registration.scope;
+const prefix='pocket64-static-',current=prefix+'7',base=self.registration.scope;
 const core=['./','app.js','style.css','data.js','tuning.js','assets/icons.js','assets/mark.svg','app.webmanifest','assets/icon.png','car.js','glb.js','photo.js','mask-worker.js','angles.js','public-view.js','capture.js','recognize.js','appearance.js','calibration.js','measure.js','reconstruct.js'];
 const assets=new Set(['assets/three.core.js','assets/three.module.js','assets/ml/ort.wasm.min.js','assets/ml/ort-wasm-simd.wasm','assets/ml/ort-wasm-simd.wasm.gz','assets/ml/u2netp.onnx',
  ...Array.from({length:12},(_,i)=>'assets/s'+(i+1)+'.webp'),...Array.from({length:4},(_,i)=>'assets/bg'+i+'.webp')]);
@@ -8,7 +8,19 @@ self.addEventListener('install',event=>{
 });
 self.addEventListener('activate',event=>{
  event.waitUntil((async()=>{
-   for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==current)await caches.delete(key);
+   const keys=await caches.keys();
+   // v6 and v7 ship identical inference assets. Keep the first download
+   // usable on a phone even if it installed the new UI over a slow link.
+   if(keys.includes(prefix+'6')){
+    const prior=await caches.open(prefix+'6'),next=await caches.open(current);
+    for(const path of assets)if(path.startsWith('assets/ml/')){
+     try{
+      const url=new URL(path,base).href,hit=await prior.match(url);
+      if(hit?.ok&&!hit.redirected)await next.put(url,hit)
+     }catch{}
+    }
+   }
+   for(const key of keys)if(key.startsWith(prefix)&&key!==current)await caches.delete(key);
    await self.clients.claim()
  })())
 });

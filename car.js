@@ -23,7 +23,7 @@ export async function showCar(el,c,ui){
  <span class="hint3">拖动旋转 · 双指缩放</span></div>
  <div class="actionbar car-controls">${btn('left','左车门','panel-top-open')}${btn('right','右车门','panel-top-open')}${btn('hood','引擎盖','car-front')}${btn('rotate','旋转','rotate-3d')}</div>
  <div class="scene-rail">${scenes.map((label,i)=>`<button class="thumb ${i?'':'on'}" data-view="${i-1}">${i?`<img alt="" src="assets/bg${i-1}.webp">`:'<span class="studio-tile"></span>'}${label}</button>`).join('')}</div>
- <div class="between extras">${ui.capture?`<button class="minor" id="addView">${icon('camera')}补拍</button>`:''}${photos.bottom?`<button class="minor" data-ctl="bottom">${icon('view')}看底盘</button>`:''}${c.owner||ui.local?`<button class="minor" data-ctl="glb" aria-label="导出三维模型 GLB">${icon('box')}导出 GLB</button>`:''}<button class="minor" data-ctl="save">${icon('download')}保存图片</button></div>
+ <div class="between extras">${ui.capture?`<button class="minor" id="addView">${icon('images')}加照片</button>`:''}${photos.bottom?`<button class="minor" data-ctl="bottom">${icon('view')}看底盘</button>`:''}${c.owner||ui.local?`<button class="minor" data-ctl="glb" aria-label="导出三维模型 GLB">${icon('box')}导出 GLB</button>`:''}<button class="minor" data-ctl="save">${icon('download')}保存图片</button></div>
  <div class="photoRefs">${directions.filter(k=>photos[k]).map(k=>`<button data-pose="${k}" aria-label="看${names[k]}"><img alt="" src="${c.cuts[k]}"><span>${names[k]}</span></button>`).join('')}</div>
  <small id="carinfo"></small>`;
  const $=s=>el.querySelector(s),canvas=$('canvas'),viewport=$('.viewport'),hint=$('.hint3');
@@ -31,7 +31,7 @@ export async function showCar(el,c,ui){
  const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:true});
  renderer.setPixelRatio(Math.min(devicePixelRatio||1,2.5));
  const model=rebuild(scene,photos,c.marks);
- const missing=directions.filter(k=>!photos[k]&&!(k==='front'&&model.front));
+ const missing=directions.filter(k=>k!=='bottom'&&!photos[k]&&!(k==='front'&&model.front));
  $('#carinfo').textContent=Object.keys(photos).length+' 个实拍角度 · '+(!photos.front&&model.front?'车头由斜拍估算。':'')+(missing.length?'缺少'+missing.map(k=>names[k]).join('、')+'照片。':'')+'开合为模拟，内部未拍摄。';
  const shadows=[shadow(scene,6.75,3.5,.32),shadow(scene,5.94,2.52,.64),shadow(scene,5.06,2.18,.72)];
  shadows.forEach((s,i)=>s.position.y=.005*i-.013);

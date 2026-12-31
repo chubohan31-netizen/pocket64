@@ -155,6 +155,47 @@ function tidyEnds(a,q){
  }
  g.putImageData(data,0,0)
 }
+// A stepped display plinth has a narrow centred subject over a much
+// broader flat foot. Restrict the second pass to the raised subject.
+// A conventional side view with separate tyres must never pass this test.
+export function standRegion(cut,box){
+ const {x=0,y=0,w=cut.width,h=cut.height}=box||{};
+ if(w/h<1.36||w/h>4.6||h<52)return;
+ const W=160,H=96,c=canvas(W,H),ctx=c.getContext('2d');
+ ctx.drawImage(cut,x,y,w,h,0,0,W,H);
+ const data=ctx.getImageData(0,0,W,H).data,rows=[];
+ for(let j=0;j<H;j++){
+  let l=W,r=-1,n=0;
+  for(let i=0;i<W;i++)if(data[(j*W+i)*4+3]>145){l=Math.min(i,l);r=i;n++}
+  rows.push({width:(r-l+1)/W,centre:(l+r+1)/(W*2),fill:n/W})
+ }
+ const band=(lo,hi,k='width')=>{
+  const a=rows.slice(Math.floor(lo*H),Math.ceil(hi*H)).map(row=>row[k]).sort((a,b)=>a-b);
+  return a[Math.floor(a.length/2)]
+ };
+ const cabin=band(.2,.32),centre=band(.17,.32,'centre');
+ if(cabin<.18||cabin>.66||Math.abs(centre-.5)>.135||band(.74,.84,'fill')<.82||band(.87,.93,'fill')<.76)return;
+ if(band(.57,.7)<cabin*1.27||band(.72,.86)<cabin*1.51)return;
+ const edge=rows.findIndex((r,i)=>i>H*.28&&r.width>cabin*1.09);
+ if(edge<0||edge>H*.59)return;
+ const length=clamp(edge/H+.19,.52,.76);
+ const width=cabin*1.52;
+ return {x:x+(centre-width/2)*w,y:y-h*.1,w:w*width,h:h*(length+.1)}
+}
+export async function isolateCar(r){
+ const q=standRegion(r.cut,r.box);
+ if(!q)return r;
+ const src=r.original,zone={x:Math.max(0,q.x),y:Math.max(0,q.y)};
+ zone.w=Math.min(src.width,q.x+q.w)-zone.x;
+ zone.h=Math.min(src.height,q.y+q.h)-zone.y;
+ try{
+  const candidate=await segment(src,zone),b=candidate.box;
+  if(b.w<.44*zone.w||b.w>.91*zone.w||b.h<.42*zone.h||b.h>.94*zone.h||
+     b.y+b.h>zone.y+zone.h*.98||Math.abs(b.x+b.w*.5-zone.x-zone.w*.5)>zone.w*.14||
+     standRegion(candidate.cut,b))return r;
+  return candidate
+ }catch(e){if(e.setupFailed)throw e;return r}
+}
 export async function segment(original,selection=null){
  const w=original.width,h=original.height,area=selection||{x:0,y:0,w,h};
  let first=await pass(original,area),p=first,b=first.box;
@@ -173,7 +214,7 @@ export async function segment(original,selection=null){
 }
 async function runIsolate(src){
  if(cacheKey===src&&cache)return cache;
- const result=await segment(resize(await readImage(src),1800));
+ const result=await isolateCar(await segment(resize(await readImage(src),1800)));
  cacheKey=src;cache=result;return result
 }
 export function releaseLayers(r){

@@ -56,8 +56,9 @@ function scope(){
  const mine=page==='garage',owned=cars.filter(a=>a.price!=null);
  const stat=mine?`<div class="stats"><div><small>收藏小车</small><strong>${cars.length} 辆</strong></div><div><small>模型品牌</small><strong>${new Set(cars.map(c=>c.brand.trim().toLowerCase()).filter(Boolean)).size} 个</strong></div><div><small>累计花费${owned.length!==cars.length?'（已记价）':''}</small><strong>${amount(owned.reduce((a,c)=>a+c.price,0))}</strong></div></div>`:'';
  const tabs=mine?['全部',...new Set(cars.map(c=>c.brand).filter(Boolean))]:['推荐','最新',...cats.slice(0,6)];
+ const albumButton=mine&&cars.length?btn('batch','相册建模','images','albumShortcut','','新车 · 批量选图建模'):'';
  const sorts=mine?['默认排序','入手时间','价格从高到低','价格从低到高']:['默认排序','最多喜欢','最近发布'];
- s.innerHTML=stat+`<div class="between"><div class="filters">${tabs.map(t=>btn('filter',t,'',t===filter?'on':'',t)).join('')}</div><label class="sort">${icon('sliders-horizontal')}<span class="desktop">${order==='默认排序'?'排序':order}</span><select aria-label="排序">${sorts.map(t=>`<option ${t===order?'selected':''}>${t}</option>`).join('')}</select></label></div>`;
+ s.innerHTML=stat+`<div class="between"><div class="filters">${tabs.map(t=>btn('filter',t,'',t===filter?'on':'',t)).join('')}</div>${albumButton}<label class="sort">${icon('sliders-horizontal')}<span class="desktop">${order==='默认排序'?'排序':order}</span><select aria-label="排序">${sorts.map(t=>`<option ${t===order?'selected':''}>${t}</option>`).join('')}</select></label></div>`;
  $('.sort select').onchange=e=>{order=e.target.value;scope();gallery()}
 }
 const heart=c=>btn('heart',c.hearts?String(c.hearts):'喜欢','heart','heart '+(liked.has(c.id)?'on':''),c.id,liked.has(c.id)?'取消喜欢':'喜欢');
@@ -65,7 +66,7 @@ function card(c){
  const privateCar=!!c.owner;
  const has3d=ready(c)||!!c.board;
  if(privateCar&&!c.version)return `<article class="card"><button class="repairTile" data-act="detail" data-id="${c.id}">${unsolved.has(c.id)?icon('brush')+'修整抠图':icon('loader-circle','loader')+'正在提取车身'}</button><strong>${esc(c.model)}</strong></article>`;
- return `<article class="card"><div class="art" style="aspect-ratio:${clip(c.ratio,.72,1.53)}"><button class="cover${c.board?' hasBoard':''}" data-act="detail" data-id="${c.id}" aria-label="查看${esc(c.title||c.model)}"><img alt="${esc(c.model)}" src="${c.image}" loading="lazy"></button>${has3d||privateCar?`<button class="play3d" data-act="play" data-id="${c.id}" aria-label="${has3d?'3D 查看':'补拍'} ${esc(c.model)}"><span>${has3d?icon('box')+'3D':icon('camera')+'补拍'}</span></button>`:''}</div>
+ return `<article class="card"><div class="art" style="aspect-ratio:${clip(c.ratio,.72,1.53)}"><button class="cover${c.board?' hasBoard':''}" data-act="detail" data-id="${c.id}" aria-label="查看${esc(c.title||c.model)}"><img alt="${esc(c.model)}" src="${c.image}" loading="lazy"></button>${has3d||privateCar?`<button class="play3d" data-act="${has3d?'play':'batch'}" data-id="${c.id}" aria-label="${has3d?'3D 查看':'批量建模'} ${esc(c.model)}"><span>${has3d?icon('box')+'3D':icon('images')+'批量建模'}</span></button>`:''}</div>
  <button class="title" data-act="detail" data-id="${c.id}">${esc(c.title||c.model)}</button>
  <div class="between meta">${privateCar?`<small class="cut">${esc(c.brand||'1:64')} · ${amount(c.price)}</small>${btn('publish','','share','',c.id,'发布到大厅')}`:`<button class="owner" data-act="author" data-id="${c.id}">${ava(c.avatar)}<span class="cut">${esc(c.nick)}</span></button>${heart(c)}`}</div></article>`
 }
@@ -86,7 +87,7 @@ function gallery(){
  const w=content.clientWidth;cols=mine&&list.length===1&&w<710?1:w>=1520?5:w>=1000?4:w>=710?3:2;
  const stacks=Array.from({length:cols},()=>[]),heights=stacks.map(()=>0);
  for(const c of list){const i=heights.indexOf(Math.min(...heights));stacks[i].push(card(c));heights[i]+=1/clip(c.ratio,.72,1.53)+.36+(c.title?.length>17?.07:0)}
- let no=busy&&!mine?loading:query||!['推荐','全部','最新'].includes(filter)?empty('没有匹配的小车','试试别的关键词或分类。','reset','清除筛选','search'):mine?empty('给第一辆小车拍张照','拍一张自动抠图，拍多个角度还能建模。','add','拍照入库'):page==='likes'?empty('还没有喜欢的作品','点一下爱心，把喜欢的车模收在这里。','go','逛逛大厅','heart'):empty('暂时没有公开作品','公开发布的作品会显示在这里。',target?'go':'publish',target?'返回大厅':'发布作品');
+ let no=busy&&!mine?loading:query||!['推荐','全部','最新'].includes(filter)?empty('没有匹配的小车','试试别的关键词或分类。','reset','清除筛选','search'):mine?empty('把第一辆小车放进车库','选同一辆车的多张照片，自动匹配角度。','batch','从相册批量建模'):page==='likes'?empty('还没有喜欢的作品','点一下爱心，把喜欢的车模收在这里。','go','逛逛大厅','heart'):empty('暂时没有公开作品','公开发布的作品会显示在这里。',target?'go':'publish',target?'返回大厅':'发布作品');
  content.innerHTML=(error&&!mine?`<div class="flex minor">${esc(error)} ${btn('refresh','重试','refresh-cw','')}</div>`:'')+(list.length?`<div class="gallery" style="--cols:${cols}">${stacks.map(s=>`<div class="stack">${s.join('')}</div>`).join('')}</div>`:no)+(!mine&&more?`<div class="note">${btn('more',busy?'正在载入…':'加载更多')}</div>`:'')+(mine?`<p class="note">${btn('import','导入车模文件','file-up','red')} ${btn('settings','备份与恢复','','minor')}<br>车库只存在本机浏览器，请定期备份。</p>`:list.some(c=>c.sample)?'<p class="note">大厅包含 AI 生成的 1:64 车模示例，详情中已标注。</p>':'');
  if(mine)queueMicrotask(migrate);
 }
@@ -158,15 +159,30 @@ const blank=()=>({model:'',brand:'',price:null,shape:'sedan',paint:'#858585',dat
 function pick(source){
  filesAction=source;
  modal('拍照入库',`<div class="column pad">
- ${source==='scene'?'':`<button class="pick scanStart" data-act="startScan">${icon('scan-line')}<span>拍照建模<small>跟着提示拍 3–6 个角度，自动抠图建模</small></span></button>`}
- <button class="pick" data-act="file" data-id="album">${icon('images')}<span>从相册选择<small>${source==='scene'?'选择一张车模照片':'一次选多张，自动识别角度，无需排序'}</small></span></button>
+ <button class="pick scanStart" data-act="file" data-id="album">${icon('images')}<span>${source==='scene'?'从相册选择':'批量选图建模'}<small>${source==='scene'?'选择一张车模照片':'一次选完同一辆车的照片，自动匹配角度'}</small></span></button>
+ ${source==='scene'?'':`<button class="pick" data-act="startScan">${icon('scan-line')}<span>逐张拍摄<small>根据提示拍摄，随时可以补充照片</small></span></button>`}
  <button class="pick" data-act="file" data-id="camera">${icon('camera')}<span>拍一张照片<small>自动抠图，之后也能补拍建模</small></span></button>
- <small>用柔和的自然光，关掉闪光灯。拍全车身，尽量让小车占满画面。${source==='scene'?'':'建模至少需侧面、车顶和车头或车尾各一张。'}</small></div>`)
+ <small>用柔和的自然光，关掉闪光灯。拍全车身，尽量让小车占满画面。${source==='scene'?'':'建模需要侧面、车顶和车头或车尾，底盘可选。'}</small></div>`)
 }
 const processing=msg=>`<div class="pad column"><div class="empty column">${icon('loader-circle','loader')}<strong>${msg}</strong><small role="status" data-model-progress>照片只在本机处理。首次使用需下载识别模型。</small></div></div>`;
+// Open the native picker inside the click gesture, before loading any modules.
+// The selection is bound to this car only. Cancelling leaves the draft intact.
+function chooseBatch(car,resume=null){
+ if(!car)return;
+ const input=document.createElement('input'),v=viewId;
+ input.id='batchPhotos';input.type='file';input.accept='image/*';input.multiple=true;input.hidden=true;
+ $('#batchPhotos')?.remove();
+ (sheet.open?sheet:document.body).append(input);
+ input.oncancel=()=>input.remove();
+ input.onchange=()=>{
+  const list=Array.from(input.files);input.remove();
+  if(v===viewId&&list.length&&(!car.owner||car.owner===owner()))scan(car,list,resume)
+ };
+ input.click()
+}
 async function scan(c,batch=[],resume=null){
  const prev=resume|| (c.owner?()=>detail(c):()=>pick());
- const v=modal('多角度拍摄','<div class="pad" id="scanFlow"></div>','scan',prev);
+ const v=modal(batch.length?'照片建模':'拍摄与选图','<div class="pad" id="scanFlow"></div>','scan',prev);
  try{
   const {capture}=await import('./capture.js');if(v!==viewId)return;
   dispose=capture($('#scanFlow'),c,{icon,notify,ask,save:async draft=>{
@@ -178,7 +194,6 @@ async function scan(c,batch=[],resume=null){
 for(const id of ['album','camera'])$('#'+id).onchange=async e=>{
  const files=Array.from(e.target.files);e.target.value='';if(!files.length)return;
  if(filesAction!=='scene'&&files.length>1){
-  if(files.length>6)return notify('同一辆车一次最多选 6 张照片');
   return scan(blank(),files)
  }
  return takePhoto(files[0])
@@ -252,7 +267,7 @@ function edit(c){
  <div class="column">
  <div class="hero previewPhoto"><img alt="车身抠图预览" src="${c.image}"></div>
  <div class="between previewOpts"><button type="button" class="minor" id="adjust">${icon('brush')}修边</button><button type="button" id="compare" class="minor">查看原照</button>
- <button type="button" class="soft" id="moreShots">${icon('scan-line')}${ready(c)?'核对角度':counts(c)?'补拍建模':'多角度建模'}</button></div>
+ <button type="button" class="soft" id="moreShots">${icon('scan-line')}${ready(c)?'核对角度':'批量加图'}</button></div>
  <small>${ready(c)?'已备齐 '+counts(c)+' 个实拍角度，保存后可旋转查看。':'可直接存入实拍图，建模还需'+needed(c)+'。'}</small>
  </div>
  <div class="pad column">${field('车型名称','model',c.model,'maxlength="56" placeholder="选填，如大众 Golf GTI"')}
@@ -266,7 +281,10 @@ function edit(c){
  let compare=false;
  $('#compare').onclick=()=>{compare=!compare;$('.previewPhoto img').src=compare?c.original:c.image;$('#compare').textContent=compare?'查看抠图':'查看原照'};
  $('#adjust').onclick=()=>{const data=draft();repairCover(data,()=>edit(data))};
- $('#moreShots').onclick=()=>{const data=draft();scan(data,[],()=>edit(data))};
+ $('#moreShots').onclick=()=>{
+  const data=draft(),resume=()=>edit(data);
+  if(ready(data))scan(data,[],resume);else chooseBatch(data,resume)
+ };
  form('#edit',async()=>{
    const data=draft();
    const car={...data,id:c.id||crypto.randomUUID(),created:c.created||Date.now(),model:data.model||'我的车模 '+String(cars.length+1).padStart(3,'0'),owner:owner(),original:c.original||c.image};
@@ -350,13 +368,13 @@ function detail(c){
  }
  const title=mine?'收藏档案':c.sample?'示例作品':'分享大厅';
  const actions=mine?`<div class="records">${[['模型品牌',c.brand||'未记录'],['模型比例','1:64'],['入手价',amount(c.price)],['入手日期',c.date||'未记录'],['实拍角度',counts(c)?counts(c)+' 个':'仅封面'],['私人备注',c.notes||'未填写']].map(([l,v])=>`<span>${l}</span><b>${esc(v)}</b>`).join('')}</div>
- <div class="between wrap photoTools">${btn('repair','修边','brush','minor',c.id)}${btn('png','透明 PNG','download','minor',c.id)}${btn('scan',ready(c)?'核对角度':'补拍建模','scan-line','minor',c.id)}</div>
+ <div class="between wrap photoTools">${btn('repair','修边','brush','minor',c.id)}${btn('png','透明 PNG','download','minor',c.id)}${btn('scan',ready(c)?'管理角度':'逐张拍摄','scan-line','minor',c.id)}</div>
  <div class="row">${btn('scene','换背景','wand-sparkles','soft fill',c.id)}${btn('publish','发布作品','send','primary fill',c.id)}</div>
  <div class="between wrap">${btn('edit','编辑','pencil','minor',c.id)}${btn('download','保存图片','download','minor',c.id)}${btn('delete','删除','trash-2','red',c.id)}</div>`:`<div class="tags"><span>1:64</span><span>${esc(c.model)}</span>${c.brand?'<span>'+esc(c.brand)+'</span>':''}<span>${esc(c.category)}</span></div><p class="copy">${esc(c.caption)}</p>${c.sample?'<small>AI 生成的车模示例，车友昵称为虚构。</small>':''}
  <div class="flex wrap"><div class="fill">${heart(c)}</div>${btn('share','分享','share','soft',c.id)}${who(c)?btn('withdraw','撤下','','red',c.id):c.sample?'':btn('report','','flag','minor',c.id,'举报并隐藏')}</div>
  <div class="line column"><strong>评论</strong><form id="comment" class="column" style="gap:6px"><div class="flex"><input class="editor-input" aria-label="评论" name="body" maxlength="220" placeholder="说说你的看法…" required>${submit('发送')}</div>${bad}</form><div class="comments column">${loading}</div></div>`;
  focusCar=c;
- const v=modal(title,`<div class="pane pad"><div class="hero"><button class="enlarge" data-act="enlarge" data-id="${c.id}" aria-label="放大查看照片"><img src="${c.image}" alt="${esc(c.model)}"></button>${ready(c)?btn('play','3D 互动','box','soft',c.id):mine?btn('scan','补拍建模','camera','soft',c.id):''}</div><div class="pad column">${mine?'':`<button class="flex" style="justify-content:flex-start" data-act="author" data-id="${c.id}">${ava(c.avatar)}<span class="cut">${esc(c.nick)}</span><small>${c.created?new Date(c.created).toLocaleDateString('zh-CN'):''}</small></button>`}<h2 class="lead">${esc(c.title||c.model)}</h2>${actions}</div></div>`,'wide');
+ const v=modal(title,`<div class="pane pad"><div class="hero"><button class="enlarge" data-act="enlarge" data-id="${c.id}" aria-label="放大查看照片"><img src="${c.image}" alt="${esc(c.model)}"></button>${ready(c)?btn('play','3D 互动','box','soft',c.id):mine?btn('batch','批量建模','images','soft',c.id):''}</div><div class="pad column">${mine?'':`<button class="flex" style="justify-content:flex-start" data-act="author" data-id="${c.id}">${ava(c.avatar)}<span class="cut">${esc(c.nick)}</span><small>${c.created?new Date(c.created).toLocaleDateString('zh-CN'):''}</small></button>`}<h2 class="lead">${esc(c.title||c.model)}</h2>${actions}</div></div>`,'wide');
  if(mine)return;
  const comments=async()=>{
   try{
@@ -443,7 +461,7 @@ async function play(c){
  const v=modal(c.model,`<div class="pad column" id="viewer">${loading}</div>`,'viewer',()=>detail(c));
  try{
   const {showCar}=await import('./car.js');if(viewId!==v)return;
-  const closer=await showCar($('#viewer'),c,{icon,notify,capture:c.owner?()=>scan(c):null});
+  const closer=await showCar($('#viewer'),c,{icon,notify,capture:c.owner?()=>chooseBatch(c):null});
   if(viewId===v)dispose=closer;else closer?.();
  }catch(e){console.error(e);if(viewId===v)$('#viewer').innerHTML=empty('无法打开 3D 视图','请用支持 WebGL 2 的浏览器打开，或开启硬件加速。','back','返回照片')}
 }
@@ -461,7 +479,7 @@ const actions={
 
  publish:id=>publish(id?getCar(id):null),chooseCar:(id,b)=>b.dataset.mode==='scene'?editScene(find(id)):publish(find(id)),
  scene:id=>{sceneNo=0;editScene(getCar(id))},scenePick:id=>{sceneNo=+id;cars.length?choose('scene'):pick('scene')},chooseScene:()=>choose('scene'),sceneAdd:()=>pick('scene'),tryScene:()=>editScene(examples[4]),share:id=>share(getCar(id)),
- startScan:()=>scan(blank()),repair:id=>repairCover(getCar(id)),scan:id=>scan(getCar(id)),
+ batch:id=>chooseBatch(id?getCar(id):blank()),startScan:()=>scan(blank()),repair:id=>repairCover(getCar(id)),scan:id=>scan(getCar(id)),
  png:id=>download(getCar(id).cut,'车模.png'),
  download:id=>download(getCar(id).image,'口袋车库.jpg'),
  delete:async id=>{if(!await ask('删除这辆小车？','删除','将删除本机照片和入手记录。已经发布的作品需要单独撤下。'))return;await records.del(id);await loadCars();go('garage');notify('小车已删除')},
